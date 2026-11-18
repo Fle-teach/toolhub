@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GOA – Interaktive Stundentafel</title>
+<style>
+  :root{
+    --bg:#f4f3ef;
+    --paper:#fffdf8;
+    --ink:#202427;
+    --muted:#687078;
+    --line:#9aa0a4;
+    --line-soft:#d4d6d7;
+    --section:#d9dad7;
+    --section-strong:#c3c5c2;
+    --gain:#dce9ee;
+    --gain-border:#688899;
+    --loss:#eee7d7;
+    --loss-border:#a38d61;
+    --hard-loss:#f1dddd;
+    --hard-loss-border:#a76565;
+    --hard-gain:#dcebdc;
+    --hard-gain-border:#5f8f67;
+    --reshape:#e4e3ec;
+    --reshape-border:#827f99;
+    --active:#274958;
+    --active-soft:#dce7eb;
+    --warning:#eee8d8;
+    --sidebar:#efeee9;
+    --table-font:13px;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0; min-height:100%; background:var(--bg); color:var(--ink); font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  body{padding:14px}
+  button,input,select,textarea{font:inherit}
+  button{cursor:pointer}
+
+  .topbar{
+    display:flex; align-items:flex-end; justify-content:space-between; gap:16px;
+    margin:0 auto 12px; max-width:1800px;
+  }
+  .title h1{font-size:22px; margin:0 0 2px; letter-spacing:-.02em}
+  .title p{margin:0;color:var(--muted);font-size:13px}
+  .toolbar{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end}
+  .toolbtn{
+    border:1px solid var(--line-soft); background:#fff; color:var(--ink); border-radius:8px;
+    padding:7px 10px; min-width:36px; box-shadow:0 1px 0 rgba(0,0,0,.02)
+  }
+  .toolbtn:hover{background:#f7f7f5}
+  .toolbtn.active{background:var(--active);color:white;border-color:var(--active)}
+
+  .layout{
+    max-width:1800px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:14px;
+    align-items:start;
+  }
+  .table-card{
+    background:var(--paper); border:1px solid var(--line-soft); border-radius:12px; overflow:hidden;
+    box-shadow:0 3px 16px rgba(0,0,0,.04);
+  }
+  .table-headline{
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:10px 12px; border-bottom:1px solid var(--line-soft); background:#faf9f5;
+  }
+  .current-title{font-weight:900;font-size:15px;letter-spacing:-.01em}
+  .current-sub{font-size:12px;color:var(--muted);margin-top:2px}
+
+  .table-wrap{overflow:auto; max-height:calc(100vh - 135px)}
+  table{border-collapse:separate;border-spacing:0;width:100%;min-width:930px;font-size:var(--table-font);line-height:1.16}
+  thead th{
+    position:sticky; top:0; z-index:6; background:#f3f4f2;
+    border-bottom:3px solid #505356; border-right:1px solid var(--line);
+    padding:9px 7px; text-align:center; font-weight:850;
+  }
+  thead th:first-child{left:0;z-index:8;text-align:left;min-width:270px}
+  thead th:last-child{border-right:0}
+  tbody td{
+    border-bottom:1px solid var(--line); border-right:1px solid var(--line);
+    padding:6px 7px; text-align:center; background:var(--paper); vertical-align:middle;
+  }
+  tbody td:first-child{
+    position:sticky; left:0; z-index:3; text-align:left; background:var(--paper); font-weight:520;
+  }
+  td.wpf2-note{
+    background:#eef3ef !important;
+    box-shadow:inset 4px 0 0 #78927f;
+    font-weight:760 !important;
+  }
+  tbody td:last-child{border-right:0}
+  tbody tr.section-row td{
+    background:var(--section); font-weight:780; border-bottom:1px solid #6d7071;
+  }
+  tbody tr.section-row.strong td{background:var(--section-strong)}
+  tbody tr.section-row td:first-child{background:var(--section)}
+  tbody tr.section-row.strong td:first-child{background:var(--section-strong)}
+  tbody tr.total-row td{
+    background:#cfd3d2; font-weight:900; border-top:3px solid #3e4142; border-bottom:0;
+  }
+  tbody tr.total-row td:first-child{background:#d3d4d1}
+  tbody tr.changed-row td:first-child{
+    font-weight:760;
+    background:#f4f6f7;
+  }
+  tbody tr.changed-row td:first-child::before{
+    content:""; display:inline-block; width:6px; height:1.25em; margin-right:8px; vertical-align:-2px;
+    border-radius:4px; background:var(--active);
+  }
+  td.cell-gain{
+    background:var(--gain);
+    box-shadow:inset 0 0 0 2px var(--gain-border);
+  }
+  td.cell-loss{
+    background:var(--loss);
+    box-shadow:inset 0 0 0 2px var(--loss-border);
+  }
+  td.cell-hard-loss{
+    background:var(--hard-loss);
+    box-shadow:inset 0 0 0 2px var(--hard-loss-border);
+  }
+  td.cell-hard-gain{
+    background:var(--hard-gain);
+    box-shadow:inset 0 0 0 2px var(--hard-gain-border);
+  }
+  td.cell-reshape{
+    background:var(--reshape);
+    box-shadow:inset 0 0 0 2px var(--reshape-border);
+  }
+  td.sum-change{
+    background:#e9eef0;
+    font-weight:800;
+    box-shadow:inset 0 0 0 2px #879aa3;
+  }
+  .cell-change{display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+  .old{
+    color:#6f7477;
+    text-decoration:line-through;
+    text-decoration-thickness:1.5px;
+    opacity:.92;
+  }
+  .arr{
+    color:#5e676c;
+    font-weight:800;
+    padding:0 1px;
+  }
+  .new{
+    font-weight:900;
+    font-size:1.08em;
+    color:#172329;
+  }
+  .small-tag{
+    display:inline-block; font-size:10px; line-height:1; padding:3px 5px; border-radius:5px;
+    background:#eef0f1; color:#5f666a; margin-left:6px; vertical-align:1px; font-weight:650;
+  }
+
+  .footnotes{
+    border-top:1px solid var(--line-soft);
+    padding:10px 12px 11px;
+    font-size:11.5px;
+    line-height:1.35;
+    color:#40484c;
+    background:#f8f7f3;
+  }
+  .footnotes div+div{margin-top:3px}
+
+  .sidebar{
+    background:var(--sidebar); border:1px solid var(--line-soft); border-radius:12px;
+    padding:12px; box-shadow:0 3px 16px rgba(0,0,0,.035);
+    position:sticky; top:14px; max-height:calc(100vh - 28px); overflow:auto;
+  }
+  .side-title{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:800;margin:2px 0 8px}
+  .basebtn,.variantbtn,.subvariant,.addon{
+    width:100%; text-align:left; border:1px solid #cfd2d2; background:#fff; border-radius:9px;
+    padding:9px 10px; margin-bottom:7px; color:var(--ink);
+  }
+  .basebtn:hover,.variantbtn:hover,.subvariant:hover{border-color:#a8adaf;background:#fafafa}
+  .variantbtn.active,.basebtn.active{
+    background:var(--active); color:#fff; border-color:var(--active);
+    box-shadow:0 0 0 2px rgba(39,73,88,.18), 0 3px 9px rgba(39,73,88,.12);
+  }
+  .variantbtn .vname,.basebtn .vname{font-weight:780}
+  .variantbtn .vmini,.basebtn .vmini{font-size:11px; opacity:.72; margin-top:2px}
+  .groupbox{border:1px solid #cfd2d2;border-radius:10px;background:#fff;margin-bottom:7px;overflow:hidden}
+  .groupmain{padding:9px 10px;font-weight:780;background:#fff}
+  .groupbox.active .groupmain{background:var(--active);color:#fff}
+  .subrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:7px;background:#f7f7f5}
+  .subvariant{margin:0;text-align:center;padding:7px 5px;font-size:12px}
+  .subvariant.active{
+    background:var(--active-soft);
+    border-color:#668493;
+    font-weight:900;
+    box-shadow:inset 0 0 0 1px #668493;
+  }
+  .addon-wrap{border-top:1px solid #d1d3d3;margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:6px}
+  .addon-hint{font-size:11px;color:var(--muted);padding:0 2px}
+  .addon{display:flex;gap:9px;align-items:center;margin:0;background:#fff}
+  .addon input{width:18px;height:18px;accent-color:var(--active)}
+  .addon strong{display:block}
+  .addon span{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+
+  .info{
+    margin-top:10px; background:#fff; border:1px solid #d1d3d3; border-radius:10px; padding:10px;
+  }
+  .info h3{font-size:14px;margin:0 0 5px}
+  .info p{font-size:12px;line-height:1.35;margin:0;color:#495055}
+  .changes{margin:8px 0 0;padding:0;list-style:none}
+  .changes li{font-size:11px;line-height:1.3;padding:5px 0;border-top:1px solid #ececeb}
+  .changes li:first-child{border-top:0}
+  .legend{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;font-size:10px;color:#5d6366}
+  .legend span{display:inline-flex;align-items:center;gap:4px}
+  .dot{width:12px;height:12px;border-radius:3px;display:inline-block;border:2px solid}
+  .dot.gain{background:var(--gain);border-color:var(--gain-border)}
+  .dot.loss{background:var(--loss);border-color:var(--loss-border)}
+  .dot.hardloss{background:var(--hard-loss);border-color:var(--hard-loss-border)}
+  .dot.hardgain{background:var(--hard-gain);border-color:var(--hard-gain-border)}
+  .dot.reshape{background:var(--reshape);border-color:var(--reshape-border)}
+
+  .hidden-focus{display:none}
+  .min-under{box-shadow:inset 0 -2px 0 #c9b477}
+
+  @media (max-width:1100px){
+    .layout{grid-template-columns:1fr}
+    .sidebar{position:relative;top:auto;max-height:none}
+    .table-wrap{max-height:none}
+  }
+  @media print{
+    body{padding:0;background:white}
+    .toolbar,.sidebar{display:none!important}
+    .layout{display:block}
+    .table-card{border:0;box-shadow:none}
+    .table-wrap{max-height:none;overflow:visible}
+    thead th,tbody td:first-child{position:static}
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="title">
+    <h1>Stundentafel – Modelle zur Implementierung von Informatik</h1>
+    <p>Ausgangsbasis: offizielle Stundentafel ab Schuljahr 2025/26 · Varianten als Veränderung gegenüber diesem Stand</p>
+  </div>
+  <div class="toolbar">
+    <button class="toolbtn" id="zoomOut" title="Tabelle verkleinern">−</button>
+    <button class="toolbtn" id="zoomIn" title="Tabelle vergrößern">+</button>
+    <button class="toolbtn" id="focusBtn" title="Nur betroffene Zeilen anzeigen">Fokus</button>
+    <button class="toolbtn" id="fullBtn" title="Vollbild">Vollbild</button>
+  </div>
+</div>
+
+<div class="layout">
+  <main class="table-card">
+    <div class="table-headline">
+      <div>
+        <div class="current-title" id="currentTitle">Ausgangstafel 2025/26</div>
+        <div class="current-sub" id="currentSub">Unveränderter Stand der offiziellen Stundentafel</div>
+      </div>
+      <div class="current-sub" id="focusHint"></div>
+    </div>
+    <div class="table-wrap" id="tableWrap">
+      <table id="scheduleTable" aria-label="Interaktive Stundentafel">
+        <thead>
+          <tr>
+            <th>UNTERRICHTSSTUNDEN IN:</th>
+            <th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th>
+            <th>Summe</th><th>Mindest-<br>stunden</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="footnotes" id="footnotes"></div>
+  </main>
+
+  <aside class="sidebar">
+    <div class="side-title">Varianten</div>
+    <div id="variantButtons"></div>
+
+    <div class="addon-wrap">
+      <label class="addon" id="addonALabel">
+        <input type="checkbox" id="addonAToggle">
+        <div>
+          <strong>Zusatzoption: Informatik in 9</strong>
+          <span>Informatik in 7 und 9; Verschiebung aus 8</span>
+        </div>
+      </label>
+      <label class="addon" id="addonBLabel">
+        <input type="checkbox" id="addonBToggle">
+        <div>
+          <strong>Zusatzoption B: Informatik in 8 und 9</strong>
+          <span>Rochade: Inf 7→9, Eng/Sport 9→8, WPF1 8→7</span>
+        </div>
+      </label>
+      <div class="addon-hint">Die beiden Zusatzoptionen schließen sich gegenseitig aus.</div>
+    </div>
+
+    <div class="info">
+      <h3 id="infoTitle">Ausgangstafel</h3>
+      <p id="infoDesc">Offizieller Stand vor der Übergangslösung.</p>
+      <ul class="changes" id="changeList"></ul>
+      <div class="legend">
+        <span><i class="dot gain"></i> Verschiebung / Zuwachs</span>
+        <span><i class="dot hardgain"></i> echter Zugewinn</span>
+        <span><i class="dot loss"></i> Verschiebung / Reduktion</span>
+        <span><i class="dot hardloss"></i> echte Streichung</span>
+        <span><i class="dot reshape"></i> Umgestaltung</span>
+      </div>
+    </div>
+
+
+  </aside>
+</div>
+
+<script>
+(() => {
+  const grades = ["5","6","7","8","9","10"];
+  const STORAGE_KEY = "goa-stundentafel-config-v20";
+
+  const rows = [
+    {type:"section", id:"sec_core", label:"Kernfächer", children:["deutsch","mathe","eng","fs2"]},
+    {id:"deutsch", label:"Deutsch", values:{"5":["5",5],"6":["4",4],"7":["4",4],"8":["4",4],"9":["4",4],"10":["4",4]}, sumDisplay:"25", sumNum:25, min:"22"},
+    {id:"mathe", label:"Mathematik", values:{"5":["5",5],"6":["4",4],"7":["4",4],"8":["4",4],"9":["4",4],"10":["4",4]}, sumDisplay:"25", sumNum:25, min:"24"},
+    {id:"eng", label:"1. Fremdsprache (Eng)", values:{"5":["5",5],"6":["4",4],"7":["4",4],"8":["3",3],"9":["4",4],"10":["3",3]}, sumDisplay:"23", sumNum:23, min:"22"},
+    {id:"fs2", label:"2. Fremdsprache", values:{"5":["–",0],"6":["5",5],"7":["4",4],"8":["3",3],"9":["3",3],"10":["3",3]}, sumDisplay:"18", sumNum:18, min:"14"},
+
+    {type:"section", id:"sec_nawi", label:"Naturwissenschaften", values:{"5":["3",3],"6":["2",2],"7":["5",5],"8":["6",6],"9":["4",4],"10":["6",6]}, sumDisplay:"26", sumNum:26, min:"19", children:["nawi","bio","physik","chemie"]},
+    {id:"nawi", label:"Nawi", values:{"5":["3",3],"6":["2",2],"7":["–",0],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"5", sumNum:5, min:""},
+    {id:"bio", label:"Biologie", values:{"5":["–",0],"6":["–",0],"7":["2+1",3],"8":["2",2],"9":["–",0],"10":["2",2]}, sumDisplay:"7", sumNum:7, min:""},
+    {id:"physik", label:"Physik", values:{"5":["–",0],"6":["–",0],"7":["2",2],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"8", sumNum:8, min:""},
+    {id:"chemie", label:"Chemie", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"6", sumNum:6, min:""},
+    {id:"informatik", label:"Informatik (WPF-Kurse in 8)", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["2",2],"9":["–",0],"10":["–",0]}, sumDisplay:"2 (4)", sumNum:2, min:"2 (4)"},
+
+    {type:"section", id:"sec_ges", label:"Gesellschaftswissenschaften", values:{"5":["2",2],"6":["2",2],"7":["4",4],"8":["6",6],"9":["6",6],"10":["6",6]}, sumDisplay:"26", sumNum:26, min:"19", children:["geo","geschichte","pgw"]},
+    {id:"geo", label:"Geographie", values:{"5":["2",2],"6":["–",0],"7":["2",2],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"10", sumNum:10, min:""},
+    {id:"geschichte", label:"Geschichte", values:{"5":["–",0],"6":["2",2],"7":["2",2],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"10", sumNum:10, min:""},
+    {id:"pgw", label:"PGW", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"6", sumNum:6, min:""},
+
+    {type:"section", id:"sec_geist", label:"Geisteswissenschaften", values:{"5":["2",2],"6":["2",2],"7":["–",0],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"10", sumNum:10, min:"10", children:["religion","philosophie","wpf1"]},
+    {id:"religion", label:"Religion", values:{"5":["2",2],"6":["2",2],"7":["–",0],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"4", sumNum:4, min:"4"},
+    {id:"philosophie", label:"Philosophie", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"–", sumNum:0, min:""},
+    {id:"wpf1", label:"WPF1: Religion oder Philosophie", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"6", sumNum:6, min:"6"},
+
+    {type:"section", id:"sec_kuenste", label:"Künste", values:{"5":["5",5],"6":["4,5",4.5],"7":["4",4],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"19,5", sumNum:19.5, min:"18", children:["kunst","musik","theater","wpf2"]},
+    {id:"kunst", label:"Bildende Kunst", values:{"5":["2",2],"6":["2",2],"7":["2",2],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"6", sumNum:6, min:"4"},
+    {id:"musik", label:"Musik", values:{"5":["2",2],"6":["2",2],"7":["2",2],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"6", sumNum:6, min:"4"},
+    {id:"theater", label:"Theater", values:{"5":["0/2*",1],"6":["0/1*",0.5],"7":["–",0],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"1,5", sumNum:1.5, min:"2"},
+    {id:"wpf2", label:"WPF2: Musik oder Kunst", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["2",2],"9":["2",2],"10":["2",2]}, sumDisplay:"6", sumNum:6, min:"8"},
+
+    {type:"section", id:"sport", label:"Sport", strong:true, values:{"5":["3/2*",2.5],"6":["3",3],"7":["4",4],"8":["2**",2],"9":["3",3],"10":["2",2]}, sumDisplay:"17", sumNum:17, min:"18"},
+    {id:"wpf3", label:"WPF3 (NWP, Inf, Psy, Soc.Sci, Wirt, Spo-Theo,…)", values:{"5":["–",0],"6":["–",0],"7":["–",0],"8":["–",0],"9":["2",2],"10":["2",2]}, sumDisplay:"4", sumNum:4, min:""},
+    {id:"klassenrat", label:"Klassenrat", values:{"5":["1",1],"6":["1",1],"7":["1",1],"8":["–",0],"9":["–",0],"10":["–",0]}, sumDisplay:"3", sumNum:3, min:""},
+    {type:"total", id:"weekly", label:"WOCHENSTUNDEN Gesamt", values:{"5":["30,5",30.5],"6":["31,5",31.5],"7":["34",34],"8":["34",34],"9":["34",34],"10":["34",34]}, sumDisplay:"198", sumNum:198, min:"170"}
+  ];
+
+  const rowMap = Object.fromEntries(rows.filter(r => !r.type || r.type==="section").map(r => [r.id,r]));
+
+  const commonTransition = [
+    {row:"kunst", grade:"7", display:"–", num:0},
+    {row:"musik", grade:"7", display:"–", num:0},
+    {row:"wpf2", grade:"7", display:"2", num:2},
+    {row:"informatik", grade:"7", display:"2", num:2}
+  ];
+
+  const addonA = {
+    name:"Informatik in 9",
+    description:"Informatik bleibt zweistündig in Jahrgang 7 und wird zusätzlich von Jahrgang 8 nach Jahrgang 9 verlagert. Dazu werden je eine Stunde Englisch und Sport von Jahrgang 9 nach Jahrgang 8 verschoben.",
+    changes:[
+      {row:"eng", grade:"8", display:"4", num:4},
+      {row:"eng", grade:"9", display:"3", num:3},
+      {row:"sport", grade:"8", display:"3**", num:3},
+      {row:"sport", grade:"9", display:"2", num:2},
+      {row:"informatik", grade:"8", display:"–", num:0},
+      {row:"informatik", grade:"9", display:"2", num:2}
+    ]
+  };
+
+  const addonB = {
+    name:"Informatik in 8 und 9",
+    description:"Rochade: Informatik wird von Jahrgang 7 nach Jahrgang 9 verlagert und bleibt in Jahrgang 8. Je eine Stunde Englisch und Sport wandert von Jahrgang 9 nach Jahrgang 8, WPF1 (Religion/Philosophie) beginnt bereits in Jahrgang 7 statt in Jahrgang 8.",
+    changes:[
+      {row:"informatik", grade:"7", display:"–", num:0},
+      {row:"informatik", grade:"9", display:"2", num:2},
+      {row:"eng", grade:"8", display:"4", num:4},
+      {row:"eng", grade:"9", display:"3", num:3},
+      {row:"sport", grade:"8", display:"3**", num:3},
+      {row:"sport", grade:"9", display:"2", num:2},
+      {row:"wpf1", grade:"7", display:"2", num:2},
+      {row:"wpf1", grade:"8", display:"–", num:0}
+    ],
+    footnote:"Zusatzoption B (Rochade): Informatik 7 → 9, Englisch und Sport je 1 Std. 9 → 8, WPF1 8 → 7."
+  };
+  const addons = {A:addonA, B:addonB};
+
+  const defaultConfig = {
+    version:1,
+    variants:[
+      {
+        id:"v1", order:1, name:"1 · Übergangslösung",
+        mini:"nur die bereits eingeführte Lösung",
+        description:"In Jahrgang 7 werden Kunst und Musik nicht mehr beide verpflichtend unterrichtet. Stattdessen entsteht ein zweistündiger WPB Künste mit Wahl zwischen Musik, Kunst und Theater; die zwei frei werdenden Stunden werden für Informatik genutzt.",
+        changes:[], footnotes:[]
+      },
+      {
+        id:"v2", order:2, name:"2 · Natex/Kunst epochal",
+        mini:"Natex 2+0,5 · WPB Künste 2+0,5",
+        description:"Aufbauend auf der Übergangslösung bleibt die zusätzliche Natex-/Biologiestunde in Jahrgang 7 zur Hälfte erhalten. Der WPB Künste erhält ebenfalls eine zusätzliche halbe Stunde; die beiden halben Stunden werden epochal organisiert. Die zusätzliche Stunde soll in den Künsten entweder direkt an der Doppelstunde liegen oder als Einzelstunde am Nachmittag, sodass sie als Blockunterricht durchgeführt werden könnte.",
+        changes:[
+          {row:"bio", grade:"7", display:"2+0,5", num:2.5},
+          {row:"wpf2", grade:"7", display:"2+0,5", num:2.5}
+        ],
+        footnotes:["Die zusätzlichen halben Stunden werden epochal organisiert."]
+      },
+      {
+        id:"v4", order:3, name:"3 · Natex/Sport epochal",
+        mini:"Natex 2+0,5 · Sport 4,5",
+        description:"Aufbauend auf der Übergangslösung bleibt die zusätzliche Natex-/Biologiestunde in Jahrgang 7 zur Hälfte erhalten. Die frei werdende halbe Stunde erhält Sport in Jahrgang 7; die halben Stunden werden epochal organisiert.",
+        changes:[
+          {row:"bio", grade:"7", display:"2+0,5", num:2.5},
+          {row:"sport", grade:"7", display:"4,5", num:4.5}
+        ],
+        footnotes:["Die zusätzlichen halben Stunden werden epochal organisiert."]
+      }
+    ]
+  };
+
+  let config = loadConfig();
+  let activeId = "base";
+  let activeAddon = null; // "A", "B" oder null
+  let focusOn = false;
+  let tableFont = 13;
+
+  function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
+  function loadConfig(){
+    try{
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if(saved){
+        const parsed = JSON.parse(saved);
+        if(parsed && Array.isArray(parsed.variants)) return parsed;
+      }
+    }catch(e){}
+    return deepClone(defaultConfig);
+  }
+  function saveConfig(){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  }
+  function fmtNum(n){
+    if(n === null || n === undefined || Number.isNaN(n)) return "";
+    const s = Number.isInteger(n) ? String(n) : String(n).replace(".",",");
+    return s;
+  }
+  function getVariant(id){ return config.variants.find(v => v.id===id); }
+  function getBaseRow(id){ return rowMap[id]; }
+  function activeVariant(){ return activeId==="base" ? null : getVariant(activeId); }
+
+  function baseCell(rowId, grade){
+    const r = getBaseRow(rowId);
+    if(!r || !r.values || !r.values[grade]) return {display:"–",num:0};
+    return {display:r.values[grade][0], num:r.values[grade][1]};
+  }
+
+  function applyChangeMap(){
+    const map = {};
+    const sources = {};
+    const set = (ch, source) => {
+      const key = ch.row+"_"+ch.grade;
+      map[key] = {display:ch.display, num:Number(ch.num)};
+      sources[key] = source;
+    };
+    if(activeId!=="base"){
+      commonTransition.forEach(ch => set(ch,"Übergangslösung"));
+      const v=activeVariant();
+      (v?.changes||[]).forEach(ch => set(ch,"Variante"));
+      if(activeAddon) addons[activeAddon].changes.forEach(ch => set(ch,"Zusatzoption "+activeAddon));
+    }
+    return {map,sources};
+  }
+
+  function finalCell(rowId,grade,changeMap){
+    const b=baseCell(rowId,grade);
+    const k=rowId+"_"+grade;
+    if(changeMap[k]) return {...changeMap[k], changed: b.display!==changeMap[k].display || b.num!==changeMap[k].num, base:b};
+    return {...b, changed:false, base:b};
+  }
+
+  function deltaFor(rowId,grade,changeMap){
+    const f=finalCell(rowId,grade,changeMap);
+    return f.num - f.base.num;
+  }
+
+  function rowSum(rowId,changeMap){
+    const r=getBaseRow(rowId);
+    if(!r) return {num:0,display:""};
+
+    let delta=0;
+    grades.forEach(g => delta += deltaFor(rowId,g,changeMap));
+    const num=(r.sumNum??0)+delta;
+    let display = delta===0 ? (r.sumDisplay??fmtNum(num)) : fmtNum(num);
+    return {num,display,delta,baseDisplay:r.sumDisplay??fmtNum(r.sumNum??0)};
+  }
+
+  function sectionCell(section,grade,changeMap){
+    // Manche grauen Zeilen sind echte Sammelzeilen (z. B. Künste),
+    // Sport ist dagegen zugleich Fachzeile und optisch hervorgehoben.
+    if(!section.children || section.children.length===0){
+      const f=finalCell(section.id,grade,changeMap);
+      return {base:f.base, num:f.num, display:f.display, delta:f.num-f.base.num, changed:f.changed};
+    }
+    const base = section.values?.[grade] ? {display:section.values[grade][0],num:section.values[grade][1]} : {display:"",num:0};
+    let delta=0;
+    (section.children||[]).forEach(id => delta += deltaFor(id,grade,changeMap));
+    const num=base.num+delta;
+    return {base, num, display:delta===0?base.display:(num===0?"–":fmtNum(num)), delta, changed:delta!==0};
+  }
+  function sectionSum(section,changeMap){
+    if(!section.children || section.children.length===0){
+      return rowSum(section.id,changeMap);
+    }
+    let delta=0;
+    (section.children||[]).forEach(id => {
+      grades.forEach(g => delta += deltaFor(id,g,changeMap));
+    });
+    const num=(section.sumNum??0)+delta;
+    return {num,display:delta===0?(section.sumDisplay||fmtNum(num)):fmtNum(num),delta,baseDisplay:section.sumDisplay||fmtNum(section.sumNum||0)};
+  }
+
+  function weeklyCell(grade,changeMap){
+    const r=rows.find(r=>r.id==="weekly");
+    const base={display:r.values[grade][0],num:r.values[grade][1]};
+    let delta=0;
+    // Nur echte Fachzeilen zählen; Sammelzeilen würden sonst doppelt gezählt.
+    // Sport ist optisch eine hervorgehobene Zeile, fachlich aber eine Einzelzeile.
+    const regularIds=rows
+      .filter(x=>(!x.type || x.id==="sport") && x.id!=="weekly")
+      .map(x=>x.id);
+    regularIds.forEach(id => delta += deltaFor(id,grade,changeMap));
+    const num=base.num+delta;
+    return {base,num,display:delta===0?base.display:fmtNum(num),delta,changed:delta!==0};
+  }
+  function weeklySum(changeMap){
+    const r=rows.find(r=>r.id==="weekly");
+    let delta=0;
+    grades.forEach(g=> delta += weeklyCell(g,changeMap).delta);
+    const num=r.sumNum+delta;
+    return {num,display:delta===0?r.sumDisplay:fmtNum(num),delta,baseDisplay:r.sumDisplay};
+  }
+
+  function currentChangedIds(changeMap){
+    const ids=new Set();
+    rows.filter(r=>!r.type || r.id==="sport").forEach(r=>{
+      if(r.id==="weekly") return;
+      grades.forEach(g=>{
+        if(finalCell(r.id,g,changeMap).changed) ids.add(r.id);
+      });
+    });
+    const v=activeVariant();
+    if(v?.splitSecondLanguage?.enabled) ids.add("fs2");
+    if(activeAddon) ids.add("informatik");
+    rows.filter(r=>r.type==="section").forEach(s=>{
+      if((s.children||[]).some(id=>ids.has(id))) ids.add(s.id);
+      if(s.id==="sport" && ids.has("sport")) ids.add("sport");
+    });
+    ids.add("weekly");
+    return ids;
+  }
+
+  function isHardLoss(rowId, grade, baseNum, newNum){
+    if(!(newNum < baseNum)) return false;
+
+    // Die Zusatzoption „Informatik in 9“ verlagert Stunden nur zwischen Jahrgängen.
+    // PGW 9 -> 7 und Informatik 7 -> 9 werden daher nicht als echte Streichung markiert.
+
+    // Gemeinsame Übergangslösung: die bisherigen Pflicht-Doppelstunden
+    // Kunst und Musik in Jg. 7 entfallen zugunsten des neuen WPB Künste.
+    if(grade==="7" && (rowId==="kunst" || rowId==="musik") && newNum===0) return true;
+
+    // Variante 2 bzw. Mehr-Sport-Variante: die zusätzliche dritte Biologiestunde in Jg. 7 entfällt.
+    if(grade==="7" && rowId==="bio" && baseNum===3 && newNum===2.5) return true;
+
+    return false;
+  }
+
+  function isHardGain(rowId, grade, baseNum, newNum){
+    if(!(newNum > baseNum)) return false;
+
+    // Zusatzoption: die neue Informatikstunde in Jg. 9 wird aus Jg. 8 verlagert.
+    // Zusatzoption B: Informatik in Jg. 9 wird aus Jg. 7 verlagert.
+    if(activeAddon && rowId==="informatik" && grade==="9") return false;
+
+    // Die Zusatzoption „Informatik in 9“ ist eine reine Verlagerung, kein zusätzlicher Stundenaufwuchs.
+
+    // Neue Informatikstunden in der normalen Übergangslösung sind ein echter Zugewinn.
+    if(rowId==="informatik" && baseNum===0 && newNum>0) return true;
+
+    // Mehr Sport: Sport erhält in Jg. 6 tatsächlich eine zusätzliche Stunde.
+    if(activeId==="v4" && rowId==="sport" && grade==="7" && baseNum===4 && newNum===4.5) return true;
+
+    // Variante 2: Der WPB Künste erhält in Jg. 7 über die Übergangslösung hinaus
+    // eine zusätzliche, epochal organisierte Stunde.
+    if(activeId==="v2" && rowId==="wpf2" && grade==="7" && newNum===2.5) return true;
+
+    return false;
+  }
+
+  function changeClass(baseNum,newNum,displayChanged,rowId=null,grade=null){
+    if(newNum>baseNum){
+      if(rowId && grade && isHardGain(rowId,grade,baseNum,newNum)) return "cell-hard-gain";
+      return "cell-gain";
+    }
+    if(newNum<baseNum){
+      if(rowId && grade && isHardLoss(rowId,grade,baseNum,newNum)) return "cell-hard-loss";
+      return "cell-loss";
+    }
+    if(displayChanged) return "cell-reshape";
+    return "";
+  }
+  function changeMarkup(baseDisplay,newDisplay){
+    return `<span class="cell-change"><span class="old">${escapeHtml(baseDisplay)}</span><span class="arr">→</span><span class="new">${escapeHtml(newDisplay)}</span></span>`;
+  }
+  function sumMarkup(baseDisplay,newDisplay){
+    if(String(baseDisplay)===String(newDisplay)) return escapeHtml(newDisplay);
+    return `<span class="cell-change"><span class="old">${escapeHtml(baseDisplay)}</span><span class="arr">→</span><span class="new">${escapeHtml(newDisplay)}</span></span>`;
+  }
+  function escapeHtml(s){
+    return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
+  }
+
+  function renderTable(){
+    const {map:changeMap}=applyChangeMap();
+    const changedIds=currentChangedIds(changeMap);
+    const body=document.getElementById("tableBody");
+    body.innerHTML="";
+    const v=activeVariant();
+    const split=v?.splitSecondLanguage?.enabled;
+
+    for(const r of rows){
+      if(r.id==="fs2" && split){
+        renderSplitLanguageRows(body,r,v,changeMap,changedIds);
+        continue;
+      }
+      const tr=document.createElement("tr");
+      tr.dataset.rowid=r.id;
+
+      if(r.type==="section"){
+        tr.className="section-row"+(r.strong?" strong":"");
+        const changed=changedIds.has(r.id);
+        if(changed) tr.classList.add("changed-row");
+        if(focusOn && activeId!=="base" && !changed) tr.classList.add("hidden-focus");
+        const td=document.createElement("td");
+        td.textContent=r.label;
+        tr.appendChild(td);
+        for(const g of grades){
+          if(r.values){
+            const c=sectionCell(r,g,changeMap);
+            const cell=document.createElement("td");
+            if(c.changed){
+              cell.className=changeClass(c.base.num,c.num,true,r.id,g);
+              cell.innerHTML=changeMarkup(c.base.display,c.display);
+            }else cell.textContent=c.display||"";
+            tr.appendChild(cell);
+          }else{
+            tr.appendChild(document.createElement("td"));
+          }
+        }
+        const sumTd=document.createElement("td");
+        if(r.sumDisplay!==undefined){
+          const s=sectionSum(r,changeMap);
+          if(s.delta!==0){sumTd.className="sum-change";sumTd.innerHTML=sumMarkup(s.baseDisplay,s.display)}
+          else sumTd.textContent=s.display;
+        }
+        tr.appendChild(sumTd);
+        const minTd=document.createElement("td"); minTd.textContent=r.min||""; tr.appendChild(minTd);
+        body.appendChild(tr);
+        continue;
+      }
+
+      if(r.type==="total"){
+        tr.className="total-row";
+        const td=document.createElement("td");td.textContent=r.label;tr.appendChild(td);
+        for(const g of grades){
+          const c=weeklyCell(g,changeMap);
+          const cell=document.createElement("td");
+          if(c.changed){cell.className="sum-change";cell.innerHTML=sumMarkup(c.base.display,c.display)}
+          else cell.textContent=c.display;
+          tr.appendChild(cell);
+        }
+        const sum=weeklySum(changeMap);
+        const sumTd=document.createElement("td");
+        if(sum.delta!==0){sumTd.className="sum-change";sumTd.innerHTML=sumMarkup(sum.baseDisplay,sum.display)}
+        else sumTd.textContent=sum.display;
+        tr.appendChild(sumTd);
+        const minTd=document.createElement("td");minTd.textContent=r.min||"";tr.appendChild(minTd);
+        body.appendChild(tr);
+        continue;
+      }
+
+      const changed=changedIds.has(r.id);
+      if(changed) tr.classList.add("changed-row");
+      if(focusOn && activeId!=="base" && !changed) tr.classList.add("hidden-focus");
+
+      const labelTd=document.createElement("td");
+      if(r.id==="wpf2" && activeId!=="base"){
+        labelTd.textContent="WPF2: Musik, Kunst oder Theater";
+        labelTd.classList.add("wpf2-note");
+      }else{
+        labelTd.textContent=r.label;
+      }
+      tr.appendChild(labelTd);
+
+      for(const g of grades){
+        const f=finalCell(r.id,g,changeMap);
+        const td=document.createElement("td");
+        if(f.changed){
+          td.className=changeClass(f.base.num,f.num,f.base.display!==f.display,r.id,g);
+          td.innerHTML=changeMarkup(f.base.display,f.display);
+        }else td.textContent=f.display;
+        tr.appendChild(td);
+      }
+      const s=rowSum(r.id,changeMap);
+      const sumTd=document.createElement("td");
+      if(s.delta!==0){sumTd.className="sum-change";sumTd.innerHTML=sumMarkup(s.baseDisplay,s.display)}
+      else sumTd.textContent=s.display;
+      tr.appendChild(sumTd);
+      const minTd=document.createElement("td");
+      minTd.textContent=r.min||"";
+      if(r.min && !String(r.min).includes("(")){
+        const minN=parseFloat(String(r.min).replace(",","."));
+        if(!Number.isNaN(minN) && s.num<minN) minTd.classList.add("min-under");
+      }
+      tr.appendChild(minTd);
+      body.appendChild(tr);
+    }
+
+    renderFootnotes();
+    renderHeader();
+  }
+
+  function renderSplitLanguageRows(body,baseRow,v,changeMap,changedIds){
+    const make=(kind,label,mods)=>{
+      const tr=document.createElement("tr");
+      tr.classList.add("changed-row");
+      if(focusOn && activeId!=="base"){} // always visible in focus
+      const labelTd=document.createElement("td");
+      labelTd.innerHTML=escapeHtml(label);
+      tr.appendChild(labelTd);
+
+      let sum=0;
+      grades.forEach(g=>{
+        const original=baseCell("fs2",g);
+        const general=finalCell("fs2",g,changeMap);
+        const m=mods?.[g];
+        const f=m?{display:m.display,num:Number(m.num)}:{display:general.display,num:general.num};
+        sum += f.num;
+        const td=document.createElement("td");
+        const displayChanged=original.display!==f.display || original.num!==f.num;
+        if(displayChanged){
+          td.className=(original.num===f.num
+            ? "cell-reshape"
+            : changeClass(original.num,f.num,true,"fs2",g));
+          td.innerHTML=changeMarkup(original.display,f.display);
+        }else td.textContent=f.display;
+        tr.appendChild(td);
+      });
+      const sumTd=document.createElement("td");
+      sumTd.textContent=fmtNum(sum);
+      tr.appendChild(sumTd);
+      const minTd=document.createElement("td");minTd.textContent=baseRow.min||"";tr.appendChild(minTd);
+      body.appendChild(tr);
+    };
+    make("frspa","2. Fremdsprache Fra/Spa",v.splitSecondLanguage.frspa||{});
+    make("latin","2. Fremdsprache Latein",{});
+  }
+
+  function renderFootnotes(){
+    const baseNotes=[
+      "* Zusammenarbeit zwischen Sport und Theater (Akrobatik) in Jahrgang 5; Theatertage in Jahrgang 6.",
+      "** sportorientierte Klassenreise in Jahrgang 8."
+    ];
+    const notes=[...baseNotes];
+    if(activeId!=="base"){
+      notes.push("Jg. 7: Der neue WPB Künste eröffnet die Wahl zwischen Musik, Kunst und Theater.");
+      const v=activeVariant();
+      (v?.footnotes||[]).forEach(n=>notes.push(n));
+      if(activeAddon && addons[activeAddon].footnote) notes.push(addons[activeAddon].footnote);
+    }
+    document.getElementById("footnotes").innerHTML=notes.map(n=>`<div>${escapeHtml(n)}</div>`).join("");
+  }
+
+  function renderHeader(){
+    const title=document.getElementById("currentTitle");
+    const sub=document.getElementById("currentSub");
+    const v=activeVariant();
+    if(activeId==="base"){
+      title.textContent="Ausgangstafel 2025/26";
+      sub.textContent="Unveränderter Stand der offiziellen Stundentafel";
+    }else{
+      title.textContent=v.groupName ? `${v.groupName} · ${v.subName}` : v.name;
+      const addonLabel = activeAddon ? `Zusatzoption ${activeAddon} „${addons[activeAddon].name}“ aktiv` : '';
+      sub.textContent=addonLabel ? `${v.description} · ${addonLabel}` : v.description;
+    }
+    document.getElementById("focusHint").textContent=focusOn && activeId!=="base" ? "Fokus: nur betroffene Zeilen" : "";
+  }
+
+  function renderButtons(){
+    const box=document.getElementById("variantButtons");
+    box.innerHTML="";
+    const base=document.createElement("button");
+    base.className="basebtn"+(activeId==="base"?" active":"");
+    base.innerHTML='<div class="vname">Ausgangstafel</div><div class="vmini">Stand vor der Übergangslösung</div>';
+    base.onclick=()=>{activeId="base";activeAddon=null;renderAll()};
+    box.appendChild(base);
+
+    const sorted=[...config.variants].sort((a,b)=>(a.order||0)-(b.order||0));
+    const renderedGroups=new Set();
+
+    for(const v of sorted){
+      if(v.group){
+        if(renderedGroups.has(v.group)) continue;
+        renderedGroups.add(v.group);
+        const members=sorted.filter(x=>x.group===v.group);
+        const group=document.createElement("div");
+        const active=members.some(x=>x.id===activeId);
+        group.className="groupbox"+(active?" active":"");
+        const main=document.createElement("div");
+        main.className="groupmain";
+        main.textContent=v.groupName||v.group;
+        group.appendChild(main);
+        const sub=document.createElement("div");sub.className="subrow";
+        members.forEach(m=>{
+          const b=document.createElement("button");
+          b.className="subvariant"+(m.id===activeId?" active":"");
+          b.textContent=m.subName||m.name;
+          b.title=m.mini||"";
+          b.onclick=()=>{activeId=m.id;renderAll()};
+          sub.appendChild(b);
+        });
+        group.appendChild(sub);box.appendChild(group);
+      }else{
+        const b=document.createElement("button");
+        b.className="variantbtn"+(v.id===activeId?" active":"");
+        b.innerHTML=`<div class="vname">${escapeHtml(v.name)}</div>${v.mini?`<div class="vmini">${escapeHtml(v.mini)}</div>`:""}`;
+        b.onclick=()=>{activeId=v.id;renderAll()};
+        box.appendChild(b);
+      }
+    }
+    ["A","B"].forEach(k=>{
+      document.getElementById("addon"+k+"Toggle").checked=activeAddon===k;
+      document.getElementById("addon"+k+"Toggle").disabled=activeId==="base";
+      document.getElementById("addon"+k+"Label").style.opacity=activeId==="base"?".45":"1";
+    });
+  }
+
+  function autoChangeList(){
+    const ul=document.getElementById("changeList");
+    ul.innerHTML="";
+    if(activeId==="base") return;
+    const list=[];
+    const v=activeVariant();
+    const addonChanges=activeAddon?addons[activeAddon].changes:[];
+    const overridden=new Set(addonChanges.map(ch=>ch.row+"_"+ch.grade));
+    commonTransition.forEach(ch=>{
+      const b=baseCell(ch.row,ch.grade);
+      const note=overridden.has(ch.row+"_"+ch.grade)?" (wird ersetzt)":"";
+      list.push(`Übergangslösung · ${getBaseRow(ch.row).label}, Jg. ${ch.grade}: ${b.display} → ${ch.display}${note}`);
+    });
+    (v?.changes||[]).forEach(ch=>{
+      const b=baseCell(ch.row,ch.grade);
+      list.push(`${getBaseRow(ch.row).label}, Jg. ${ch.grade}: ${b.display} → ${ch.display}`);
+    });
+    if(v?.splitSecondLanguage?.enabled){
+      Object.entries(v.splitSecondLanguage.frspa||{}).forEach(([g,x])=>{
+        list.push(`2. Fremdsprache Fra/Spa, Jg. ${g}: ${baseCell("fs2",g).display} → ${x.display}`);
+      });
+      list.push("2. Fremdsprache Latein: unverändert.");
+    }
+    addonChanges.forEach(ch=>{
+      const t=commonTransition.find(x=>x.row===ch.row&&x.grade===ch.grade);
+      const oldDisplay=(t||baseCell(ch.row,ch.grade)).display;
+      const label=activeAddon==="A"?"Zusatzoption":"Zusatzoption B";
+      list.push(`${label} · ${getBaseRow(ch.row).label}, Jg. ${ch.grade}: ${oldDisplay} → ${ch.display}`);
+    });
+    list.forEach(x=>{
+      const li=document.createElement("li");li.textContent=x;ul.appendChild(li);
+    });
+  }
+
+  function renderInfo(){
+    const t=document.getElementById("infoTitle"),d=document.getElementById("infoDesc");
+    if(activeId==="base"){
+      t.textContent="Ausgangstafel";
+      d.textContent="Offizieller Stand vor der Übergangslösung.";
+    }else{
+      const v=activeVariant();
+      t.textContent=v.groupName?`${v.groupName} – ${v.subName}`:v.name;
+      const addonInfo = activeAddon==="B" ? ` Zusatzoption B „${addonB.name}“ ist zugeschaltet: ${addonB.description}`
+        : activeAddon==="A" ? ' Zusatzoption „Informatik in 9“ ist zugeschaltet.' : '';
+      d.textContent=v.description+addonInfo;
+    }
+    autoChangeList();
+  }
+
+  function renderAll(){
+    if(activeId!=="base" && !getVariant(activeId)) activeId=config.variants[0]?.id||"base";
+    renderButtons();
+    renderTable();
+    renderInfo();
+    document.documentElement.style.setProperty("--table-font",tableFont+"px");
+    document.getElementById("focusBtn").classList.toggle("active",focusOn);
+  }
+
+  ["A","B"].forEach(k=>{
+    document.getElementById("addon"+k+"Toggle").addEventListener("change",e=>{
+      activeAddon=e.target.checked?k:null;
+      renderAll();
+    });
+  });
+  document.getElementById("zoomIn").onclick=()=>{tableFont=Math.min(18,tableFont+1);renderAll()};
+  document.getElementById("zoomOut").onclick=()=>{tableFont=Math.max(9,tableFont-1);renderAll()};
+  document.getElementById("focusBtn").onclick=()=>{focusOn=!focusOn;renderAll()};
+  document.getElementById("fullBtn").onclick=async()=>{
+    try{
+      if(!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    }catch(e){}
+  };
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
