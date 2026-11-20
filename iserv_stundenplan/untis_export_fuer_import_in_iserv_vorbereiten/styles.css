@@ -267,3 +267,21 @@
     padding: 1px 6px;
     border-radius: 4px;
 }
+
+/* === AG-ÜBERSICHT === */
+#agUebersicht h3 {
+    position: relative;
+    margin: 28px 0 10px;
+    font-size: 1.05rem;
+}
+
+/* Schüler-AGs: Leitung ist ein Funktionsaccount, der in IServ erst angelegt werden muss */
+.mapping tr.funktionsaccount td {
+    background: color-mix(in srgb, var(--info-col) 14%, transparent);
+}
+
+.legende .marker-funktionsaccount {
+    background: color-mix(in srgb, var(--info-col) 14%, transparent);
+    padding: 1px 6px;
+    border-radius: 4px;
+}

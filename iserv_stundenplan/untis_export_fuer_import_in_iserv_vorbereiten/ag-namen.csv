@@ -1,0 +1,28 @@
+# Zuordnung der AG-Fächer aus Untis zu lesbaren AG-Namen.
+# Fach (Untis): Fachkürzel wie in Untis. Jedes hier genannte Fach gilt als AG, außerdem jedes Fach, das mit "AG" beginnt.
+# AG-Name: daraus wird die Schülergruppe "AG <Name>" (bei mehreren Terminen mit Wochentag, z. B. "AG Streicher Di").
+# Leitung: Lehrerkürzel für AGs ohne Lehrkraft (Schüler-AGs). Leer = automatisch "ag.leitung.<name>".
+Fach (Untis);AG-Name;Leitung
+AG Badminton;Badminton;
+AG Bb;Basketball;
+AG Drohnen;Drohnen;
+AG FB J;Fußball Jungen;
+AG FB M;Fußball Mädchen;
+AG HB;Handball;
+AG Hockey;Hockey;
+AG Kickboxen;Kickboxen;
+AG LA;Leichtathletik;
+AG Phil;Philosophie;
+AG TT;Tischtennis;
+AG Tanzen;Tanzen;
+AG VB II;Volleyball Fortgeschrittene;
+AG Volleyball;Volleyball Anfänger;
+AG-Bien;Bienen;
+AG-Kopf frei;Kopf-frei-Pause;
+AG-Strei;Streicher;
+AG-Yoga;Yoga;
+A-Orch;A-Orchester;
+B-Orche;B-Orchester;
+BB;Bigband;
+Chor U-stu;Unterstufenchor;
+VB;Vorband;

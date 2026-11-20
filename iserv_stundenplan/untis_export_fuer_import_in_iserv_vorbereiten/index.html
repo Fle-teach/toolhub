@@ -95,6 +95,14 @@
                     unter der 7.&nbsp;liegt &ndash; z.&nbsp;B. <code>4</code> &rarr; <code>3</code>;
                     Untis gibt sie sonst eine Pause zu sp&auml;t an)
                 </label>
+                <label>
+                    <input type="checkbox" id="optAgKlasse" checked>
+                    AGs der Klasse <code>AG</code> zuordnen
+                    (jede AG mit Termin bekommt die Sch&uuml;lergruppe <code>AG &lt;Name&gt;</code>, z.&nbsp;B.
+                    <code>AG Drohnen</code> oder <code>AG Streicher Di</code>; Sch&uuml;ler-AGs ohne Lehrkraft
+                    erhalten das K&uuml;rzel eines Funktionsaccounts wie <code>ag.leitung.drohnen</code>.
+                    Namen und Leitungen stehen in <code>ag-namen.csv</code>)
+                </label>
             </div>
 
             <div id="warnung" class="warnung"></div>
@@ -131,6 +139,8 @@
             Kurse mit nur einer Klasse, deren Sch&uuml;lergruppe geleert wurde.
             &nbsp;<span class="marker-entfernt">Rot markiert:</span>
             Kurse, deren Zeilen entfernt wurden (nur eine Klasse).</p>
+
+            <div id="agUebersicht"></div>
         </section>
 
     </main>

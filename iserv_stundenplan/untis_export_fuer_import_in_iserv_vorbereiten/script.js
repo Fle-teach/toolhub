@@ -126,23 +126,55 @@ function parseGPU001(text) {
 
 // Trägt bei Bereitschaftsstunden (Fach "BER") dieselbe Kennung als Klasse ein.
 // Untis lässt die Klasse dort leer; IServ zeigt Stunden ohne Klasse jedoch nicht an.
+// Mit agPlan (aus normalisiereGPU002) werden außerdem die AG-Stunden der Klasse AG
+// zugeordnet und bekommen ggf. das Kürzel der AG-Leitung.
 function transformiereGPU001(text, optionen = {}) {
-    const { bereitschaftKlasse = false } = optionen;
-    if (!bereitschaftKlasse) return { inhalt: text, geaenderteZeilen: 0 };
+    const { bereitschaftKlasse = false, agPlan = null } = optionen;
+    const agAktiv = agPlan !== null && agPlan.size > 0;
+    if (!bereitschaftKlasse && !agAktiv) {
+        return { inhalt: text, geaenderteZeilen: 0, agZeilen: 0, agZusammengefasst: 0 };
+    }
 
     const zeilenumbruch = text.includes('\r\n') ? '\r\n' : '\n';
     let geaenderteZeilen = 0;
-    const ausgabe = text.split(/\r?\n/).map((line) => {
-        if (line.trim() === '') return line;
-        const raw = splitRaw(line);
-        if (raw.length <= GPU001_FACH) return line;
-        if (unquote(raw[GPU001_FACH]).toUpperCase() !== BEREITSCHAFT) return line;
-        raw[GPU001_KLASSE] = quote(BEREITSCHAFT);
-        geaenderteZeilen++;
-        return raw.join(',');
-    });
+    let agZeilen = 0;
+    let agZusammengefasst = 0;
+    const agTermine = new Set();
+    const ausgabe = [];
+    for (const line of text.split(/\r?\n/)) {
+        const raw = line.trim() === '' ? null : splitRaw(line);
+        if (!raw || raw.length <= GPU001_STUNDE) {
+            ausgabe.push(line);
+            continue;
+        }
+        const ag = agAktiv
+            ? agPlan.get(unquote(raw[GPU001_UNR]) + '|' + unquote(raw[GPU001_LEHRER]) + '|' + unquote(raw[GPU001_FACH]))
+            : undefined;
+        if (ag) {
+            // Untis führt jede Stunde einmal je Klasse; für die Klasse AG genügt eine Zeile.
+            const termin = ag.unr + '|' + ag.lehrer + '|' + ag.fach + '|' +
+                unquote(raw[GPU001_TAG]) + '|' + unquote(raw[GPU001_STUNDE]);
+            if (agTermine.has(termin)) {
+                agZusammengefasst++;
+                continue;
+            }
+            agTermine.add(termin);
+            raw[GPU001_KLASSE] = quote(AG_KLASSE);
+            raw[GPU001_LEHRER] = quote(ag.lehrerNeu);
+            agZeilen++;
+            ausgabe.push(raw.join(','));
+            continue;
+        }
+        if (bereitschaftKlasse && unquote(raw[GPU001_FACH]).toUpperCase() === BEREITSCHAFT) {
+            raw[GPU001_KLASSE] = quote(BEREITSCHAFT);
+            geaenderteZeilen++;
+            ausgabe.push(raw.join(','));
+            continue;
+        }
+        ausgabe.push(line);
+    }
 
-    return { inhalt: ausgabe.join(zeilenumbruch), geaenderteZeilen };
+    return { inhalt: ausgabe.join(zeilenumbruch), geaenderteZeilen, agZeilen, agZusammengefasst };
 }
 
 // Rückt die Stunde der Pausenaufsichten um eins nach vorn, solange sie unterhalb der
@@ -360,12 +392,126 @@ function findeFehlendeGruppen(parsed, gpu001Map) {
         .sort((a, b) => b.klassen.length - a.klassen.length || Number(a.unr) - Number(b.unr));
 }
 
+// ---------------------------------------------------------------------------
+// AGs
+// ---------------------------------------------------------------------------
+
+// Künstliche Klasse, der alle AGs zugeordnet werden. Wer teilnimmt, regelt IServ über die
+// Mitgliedschaft in der Schülergruppe der AG ("AG Drohnen"), nicht über die Klasse.
+const AG_KLASSE = 'AG';
+
+// Schüler-AGs haben in Untis keine Lehrkraft ("?" oder "NN"). Sie bekommen das Kürzel eines
+// Funktionsaccounts, mit dem die AG-Leitung in IServ nur die Anwesenheit ihrer AG führt.
+const AG_LEITUNG_PRAEFIX = 'ag.leitung.';
+const OHNE_LEHRKRAFT = new Set(['', '?', 'NN']);
+
+function agSchluessel(fach) {
+    return fach.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Liest ag-namen.csv ("Fach (Untis);AG-Name;Leitung"); Zeilen mit # sind Erläuterungen.
+function parseAgTabelle(text) {
+    const map = new Map();
+    const zeilen = text.replace(/^﻿/, '').split(/\r?\n/)
+        .filter((z) => z.trim() !== '' && !z.trim().startsWith('#'));
+    for (const zeile of zeilen.slice(1)) {
+        const [fach = '', name = '', leitung = ''] = zeile.split(';').map((f) => f.trim());
+        if (fach && name) map.set(agSchluessel(fach), { name, leitung });
+    }
+    return map;
+}
+
+// Als AG gilt jedes Fach aus der Tabelle (dort stehen auch Chor, Orchester und Bands) und
+// jedes Fach, das mit "AG" beginnt – so werden neue AGs schon vor dem Tabelleneintrag erfasst.
+function istAgFach(fach, agTabelle) {
+    return (agTabelle?.has(agSchluessel(fach)) ?? false) || /^AG\b/i.test(fach.trim());
+}
+
+function agName(fach, agTabelle) {
+    const eintrag = agTabelle?.get(agSchluessel(fach));
+    if (eintrag) return eintrag.name;
+    // Ohne Tabelleneintrag das Fachkürzel ohne vorangestelltes "AG": "AG Drohnen" -> "Drohnen".
+    return fach.trim().replace(/^AG[-_ ]*/i, '') || fach.trim();
+}
+
+// Kennung für das Leitungskürzel: "Volleyball Anfänger" -> "volleyball-anfaenger".
+function agKennung(name) {
+    return name.toLowerCase()
+        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
+// Wochentage einer Menge von Einzelstunden ("Tag,Stunde"), z. B. "Di" oder "Di/Do".
+function agTage(zeiten) {
+    return [...new Set([...zeiten].map((s) => Number(s.split(',')[0])))]
+        .sort((a, b) => a - b)
+        .map((tag) => WOCHENTAGE[tag] ?? 'Tag' + tag)
+        .join('/');
+}
+
+// Plant die Zuordnung der AGs: je Kopplungszeile (Unterricht, Lehrkraft, Fach) die künftige
+// Schülergruppe und Lehrkraft. Umgestellt werden nur AGs mit Terminen im Stundenplan; die
+// übrigen sind Altlasten oder noch nicht verplant und ergäben in IServ nur leere Gruppen.
+function planeAGs(parsed, gpu001Map, agTabelle) {
+    const kandidaten = new Map(); // "U-Nr|Lehrer|Fach" -> Zeilen
+    for (const p of parsed) {
+        if (!p || !istAgFach(p.fach, agTabelle)) continue;
+        const schluessel = p.unr + '|' + p.lehrer + '|' + p.fach;
+        if (!kandidaten.has(schluessel)) {
+            kandidaten.set(schluessel, { unr: p.unr, lehrer: p.lehrer, fach: p.fach, zeilen: [] });
+        }
+        kandidaten.get(schluessel).zeilen.push(p);
+    }
+
+    const plan = new Map();
+    const unverplant = [];
+    const proName = new Map(); // AG-Name -> geplante Einträge
+    for (const [schluessel, k] of kandidaten) {
+        const name = agName(k.fach, agTabelle);
+        const zeiten = gpu001Map?.get(schluessel);
+        if (!zeiten || zeiten.size === 0) {
+            unverplant.push({ unr: k.unr, lehrer: k.lehrer, fach: k.fach, name });
+            continue;
+        }
+        const eintrag = {
+            unr: k.unr, lehrer: k.lehrer, fach: k.fach, name, zeiten,
+            zeit: zeitAngabe(k.zeilen, gpu001Map),
+            alteGruppen: [...new Set(k.zeilen.map((z) => z.gruppe).filter((g) => g !== ''))],
+        };
+        if (!proName.has(name)) proName.set(name, []);
+        proName.get(name).push(eintrag);
+        plan.set(schluessel, eintrag);
+    }
+
+    // Schülergruppe "AG <Name>". Hat eine AG mehrere Termine, trägt jede Gruppe ihren Wochentag
+    // ("AG Streicher Di"), reicht der nicht, die volle Zeitangabe. Unterrichte zum selben Termin
+    // – etwa eine AG mit zwei Lehrkräften, in Untis als zwei Unterrichte – teilen sich die Gruppe.
+    for (const [name, eintraege] of proName) {
+        const basis = /^AG\b/i.test(name) ? name : 'AG ' + name;
+        const tageJeTermin = new Map(eintraege.map((e) => [e.zeit, agTage(e.zeiten)]));
+        const tageEindeutig = new Set(tageJeTermin.values()).size === tageJeTermin.size;
+        for (const e of eintraege) {
+            e.gruppe = tageJeTermin.size === 1 ? basis
+                : basis + ' ' + (tageEindeutig ? tageJeTermin.get(e.zeit) : e.zeit);
+            e.funktionsaccount = OHNE_LEHRKRAFT.has(e.lehrer);
+            const leitung = agTabelle?.get(agSchluessel(e.fach))?.leitung;
+            e.lehrerNeu = e.funktionsaccount ? (leitung || AG_LEITUNG_PRAEFIX + agKennung(name)) : e.lehrer;
+        }
+    }
+
+    unverplant.sort((a, b) => a.name.localeCompare(b.name, 'de') || Number(a.unr) - Number(b.unr));
+    return { plan, unverplant };
+}
+
 // Kernfunktion: berechnet Umbenennung/Filterung und gibt Datei-Inhalt + Mapping zurück.
 function normalisiereGPU002(text, optionen = {}) {
     const {
         einzelklassen = 'behalten',
         fachNormalisieren = false,
         kursPraefix = false,
+        agKlasse = false,
+        agTabelle = null,
         fachMap = null,
         gpu001Map = null,
     } = optionen;
@@ -387,9 +533,14 @@ function normalisiereGPU002(text, optionen = {}) {
         };
     });
 
+    // AGs mit Terminen werden gesondert behandelt (Klasse AG, Schülergruppe "AG …") und
+    // laufen nicht durch die Kursnormalisierung.
+    const ag = agKlasse ? planeAGs(parsed, gpu001Map, agTabelle) : { plan: new Map(), unverplant: [] };
+    const agEintrag = (p) => ag.plan.get(p.unr + '|' + p.lehrer + '|' + p.fach);
+
     const gruppen = new Map(); // alte Bezeichnung -> Zeilen (in Dateireihenfolge)
     for (const p of parsed) {
-        if (!p || p.gruppe === '') continue;
+        if (!p || p.gruppe === '' || agEintrag(p)) continue;
         if (!gruppen.has(p.gruppe)) gruppen.set(p.gruppe, []);
         gruppen.get(p.gruppe).push(p);
     }
@@ -480,8 +631,26 @@ function normalisiereGPU002(text, optionen = {}) {
     const ausgabe = [];
     let entfernteZeilen = 0;
     let geleerteZeilen = 0;
+    const agAusgegeben = new Set();
+    let agZusammengefasst = 0;
     zeilen.forEach((line, i) => {
         const p = parsed[i];
+        const agZeile = p && agEintrag(p);
+        if (agZeile) {
+            // Untis führt eine Zeile je Klasse; für die Klasse AG genügt eine je Kopplungszeile.
+            const schluessel = p.unr + '|' + p.lehrer + '|' + p.fach;
+            if (agAusgegeben.has(schluessel)) {
+                agZusammengefasst++;
+                return;
+            }
+            agAusgegeben.add(schluessel);
+            const raw = p.raw.slice();
+            raw[FELD_KLASSE] = quote(AG_KLASSE);
+            raw[FELD_LEHRER] = quote(agZeile.lehrerNeu);
+            raw[FELD_SCHUELERGRUPPE] = quote(agZeile.gruppe);
+            ausgabe.push(raw.join(','));
+            return;
+        }
         if (!p || p.gruppe === '') {
             ausgabe.push(line);
             return;
@@ -504,11 +673,15 @@ function normalisiereGPU002(text, optionen = {}) {
         inhalt: ausgabe.join(zeilenumbruch),
         mapping,
         namenskonflikte,
-        fehlendeGruppen: findeFehlendeGruppen(parsed, gpu001Map),
+        // AGs bekommen ihre Schülergruppe vom Tool – fehlt sie in Untis, ist das kein Fehler.
+        fehlendeGruppen: findeFehlendeGruppen(parsed.map((p) => (p && agEintrag(p) ? null : p)), gpu001Map),
         anzahlZeilen: parsed.filter((p) => p !== null).length,
-        anzahlOhneGruppe: parsed.filter((p) => p !== null && p.gruppe === '').length,
+        anzahlOhneGruppe: parsed.filter((p) => p !== null && p.gruppe === '' && !agEintrag(p)).length,
         entfernteZeilen,
         geleerteZeilen,
+        agPlan: ag.plan,
+        agUnverplant: ag.unverplant,
+        agZusammengefasst,
     };
 }
 
@@ -615,6 +788,7 @@ if (typeof document !== 'undefined') {
     // Dateien als UTF-8, damit Kürzel mit Umlaut (z. B. "Göl") in allen Dateien gleich lauten.
     const kodierungen = {};
     let fachMap = null;
+    let agTabelle = null;
 
     const fileInput = document.getElementById('fileInput');
     const uploadArea = document.getElementById('uploadArea');
@@ -631,6 +805,8 @@ if (typeof document !== 'undefined') {
     const optKursPraefix = document.getElementById('optKursPraefix');
     const optBereitschaft = document.getElementById('optBereitschaft');
     const optPausenkorrektur = document.getElementById('optPausenkorrektur');
+    const optAgKlasse = document.getElementById('optAgKlasse');
+    const agDiv = document.getElementById('agUebersicht');
     const fachCsvFallback = document.getElementById('fachCsvFallback');
     const fachCsvInput = document.getElementById('fachCsvInput');
 
@@ -645,6 +821,19 @@ if (typeof document !== 'undefined') {
             fachCsvFallback.style.display = 'block';
             aktualisiere();
         });
+
+    // AG-Namen aus ag-namen.csv neben dem Tool. Fehlt sie (z. B. per file:// geöffnet), bildet das
+    // Tool die Namen aus den Fachkürzeln; dann gelten nur Fächer, die mit „AG“ beginnen, als AG.
+    fetch('ag-namen.csv')
+        .then((antwort) => {
+            if (!antwort.ok) throw new Error(antwort.statusText);
+            return antwort.text();
+        })
+        .then((text) => {
+            agTabelle = parseAgTabelle(text);
+            aktualisiere();
+        })
+        .catch(() => aktualisiere());
 
     fachCsvInput.addEventListener('change', async (e) => {
         if (e.target.files.length === 0) return;
@@ -669,6 +858,7 @@ if (typeof document !== 'undefined') {
     optKursPraefix.addEventListener('change', aktualisiere);
     optBereitschaft.addEventListener('change', aktualisiere);
     optPausenkorrektur.addEventListener('change', aktualisiere);
+    optAgKlasse.addEventListener('change', aktualisiere);
 
     // Unterscheidet die Dateien anhand der Spaltenzahl: GPU002 hat 47 Felder,
     // GPU001 neun, GPU009 (Pausenaufsichten) sechs. Der Dateiname dient nur als Rückfallebene.
@@ -733,10 +923,14 @@ if (typeof document !== 'undefined') {
                 hinweise.push('GPU001.TXT fehlt — Kurse mit gleichem Namen werden vorerst nummeriert statt ' +
                     'über ihre Unterrichtszeiten unterschieden, und der ZIP-Download ist noch nicht möglich.');
             }
+            if (optAgKlasse.checked && !agTabelle) {
+                hinweise.push('ag-namen.csv ist nicht geladen — AG-Namen werden aus den Fachkürzeln gebildet, ' +
+                    'und nur Fächer, die mit „AG“ beginnen, gelten als AG.');
+            }
+            if (optAgKlasse.checked && gpu001Text === null) {
+                hinweise.push('Ohne GPU001.TXT sind die Termine der AGs unbekannt — sie werden erst mit ihr umgestellt.');
+            }
             warnDiv.textContent = hinweise.join(' ');
-            gpu001Ergebnis = gpu001Text !== null
-                ? transformiereGPU001(gpu001Text, { bereitschaftKlasse: optBereitschaft.checked })
-                : null;
             gpu009Ergebnis = gpu009Text !== null
                 ? transformiereGPU009(gpu009Text, { pausenKorrektur: optPausenkorrektur.checked })
                 : null;
@@ -744,9 +938,15 @@ if (typeof document !== 'undefined') {
                 einzelklassen: [...optEinzelklassen].find((radio) => radio.checked)?.value ?? 'behalten',
                 fachNormalisieren: optFachNormalisieren.checked,
                 kursPraefix: optKursPraefix.checked,
+                agKlasse: optAgKlasse.checked,
+                agTabelle,
                 fachMap,
                 gpu001Map: gpu001Text !== null ? parseGPU001(gpu001Text) : null,
             });
+            // GPU001 erst danach: Sie übernimmt Klasse und Lehrkraft der AGs aus dem Plan von GPU002.
+            gpu001Ergebnis = gpu001Text !== null
+                ? transformiereGPU001(gpu001Text, { bereitschaftKlasse: optBereitschaft.checked, agPlan: ergebnis.agPlan })
+                : null;
             zeigeErgebnis();
         } catch (err) {
             errorDiv.textContent = 'Fehler beim Verarbeiten der Datei: ' + err.message;
@@ -815,6 +1015,44 @@ if (typeof document !== 'undefined') {
         konfliktDiv.innerHTML = html;
     }
 
+    // Übersicht der AGs: je Schülergruppe Leitung, Termin und die zugrunde liegenden Unterrichte.
+    // Darunter die AG-Einträge ohne Termin, die unverändert bleiben.
+    function zeigeAGs() {
+        const plan = [...ergebnis.agPlan.values()];
+        if (plan.length === 0) {
+            agDiv.innerHTML = '';
+            return;
+        }
+        const proGruppe = new Map();
+        for (const a of plan) {
+            if (!proGruppe.has(a.gruppe)) proGruppe.set(a.gruppe, []);
+            proGruppe.get(a.gruppe).push(a);
+        }
+        const zeilen = [...proGruppe.entries()]
+            .sort(([a], [b]) => a.localeCompare(b, 'de'))
+            .map(([gruppe, eintraege]) => {
+                const leitung = [...new Set(eintraege.map((a) => a.lehrerNeu))].join(', ');
+                const vorher = [...new Set(eintraege.flatMap((a) => a.alteGruppen))].join(', ') || '–';
+                const untis = eintraege.map((a) => `${a.fach} (${a.unr})`).join(', ');
+                const klasse = eintraege.some((a) => a.funktionsaccount) ? ' class="funktionsaccount"' : '';
+                return `<tr${klasse}><td>${toolhubEscapeHtml(gruppe)}</td><td>${toolhubEscapeHtml(leitung)}</td>` +
+                    `<td>${toolhubEscapeHtml(eintraege[0].zeit)}</td><td>${toolhubEscapeHtml(untis)}</td>` +
+                    `<td>${toolhubEscapeHtml(vorher)}</td></tr>`;
+            }).join('');
+        const ohneTermin = ergebnis.agUnverplant.length > 0
+            ? '<p class="legende">Ohne Termin im Stundenplan, daher unverändert: ' +
+              toolhubEscapeHtml(ergebnis.agUnverplant.map((u) => `${u.name} (${u.unr}, ${u.lehrer || '–'})`).join('; ')) + '</p>'
+            : '';
+        agDiv.innerHTML =
+            `<h3>AGs (Klasse ${AG_KLASSE})</h3>` +
+            '<div class="mapping"><table><thead><tr><th>Schülergruppe</th><th>Leitung</th><th>Termin</th>' +
+            '<th>Untis-Fach (Unterricht)</th><th>Bisherige Schülergruppe</th></tr></thead>' +
+            `<tbody>${zeilen}</tbody></table></div>` +
+            '<p class="legende"><span class="marker-funktionsaccount">Blau:</span> Schüler-AGs ohne Lehrkraft in Untis – ' +
+            'die Leitung ist ein Funktionsaccount, der in IServ mit diesem Kürzel angelegt sein muss.</p>' +
+            ohneTermin;
+    }
+
     function zeigeErgebnis() {
         const eintraege = [...ergebnis.mapping.entries()];
         const behalten = eintraege.filter(([, e]) => !e.entfernt && !e.geleert);
@@ -848,6 +1086,12 @@ if (typeof document !== 'undefined') {
                 ? `<p>GPU001: <strong>${gpu001Ergebnis.geaenderteZeilen}</strong> Bereitschaftsstunden ` +
                   `der Klasse <code>${BEREITSCHAFT}</code> zugeordnet</p>`
                 : '') +
+            (ergebnis.agPlan.size > 0
+                ? `<p>AGs: <strong>${new Set([...ergebnis.agPlan.values()].map((a) => a.gruppe)).size}</strong> ` +
+                  `Schülergruppen der Klasse <code>${AG_KLASSE}</code> zugeordnet, davon ` +
+                  `${new Set([...ergebnis.agPlan.values()].filter((a) => a.funktionsaccount).map((a) => a.gruppe)).size} ` +
+                  'mit Funktionsaccount als Leitung (Übersicht unten)</p>'
+                : '') +
             (gpu009Text !== null
                 ? `<p>GPU009: <strong>${gpu009Zeilen}</strong> Pausenaufsichten` +
                   (gpu009Ergebnis && gpu009Ergebnis.geaenderteZeilen > 0
@@ -857,6 +1101,7 @@ if (typeof document !== 'undefined') {
             `<p>Erkannte Kodierung: ${beschreibeKodierungen()} (Ausgabe im ZIP als UTF-8)</p>`;
 
         zeigeKonflikte();
+        zeigeAGs();
 
         konflikt.sort((a, b) => a[1].neu.localeCompare(b[1].neu, 'de'));
         unterschieden.sort((a, b) => a[1].neu.localeCompare(b[1].neu, 'de'));
@@ -915,5 +1160,6 @@ if (typeof module !== 'undefined' && module.exports) {
         normalisiereFach: toolhubNormalisiereFach,
         istEinKlassenKurs, istTeilgruppe, findeNamenskonflikt, findeFehlendeGruppen,
         parseGPU001, transformiereGPU001, transformiereGPU009, zeitAngabe, erzeugeZip, crc32,
+        parseAgTabelle, planeAGs, agKennung,
     };
 }
