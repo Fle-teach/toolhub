@@ -7,8 +7,8 @@ if (typeof require !== 'undefined' && typeof toolhubNormalisiereFach === 'undefi
 // Aufbereitung der Untis-Exportdateien GPU001.TXT (Stundenplan) und GPU002.TXT (Unterricht)
 // für den Import in IServ. Eine GPU009.TXT (Pausenaufsichten) kann zusätzlich mitgegeben
 // werden, damit das Archiv nicht von Hand gepackt werden muss; dort wird auf Wunsch die
-// Stunde der Pausen korrigiert. GPU001 bleibt unverändert; in GPU002 werden die Kursbezeichnungen
-// (Schülergruppen) normalisiert:
+// Stunde der Pausen korrigiert. Alle Dateien gehen als UTF-8 ins Archiv, auch wenn Untis
+// Windows-1252 exportiert. In GPU002 werden die Kursbezeichnungen (Schülergruppen) normalisiert:
 //   <Klasse|Jahrgang|Jahrgangsspanne> <Fachkürzel> <Lehrerkürzel...> <ggf. Zeitangabe>
 //
 // Garantien:
@@ -606,14 +606,14 @@ if (typeof document !== 'undefined') {
 
     let gpu002Text = null;
     let gpu001Text = null;
-    let gpu001Bytes = null; // Original für das ZIP-Archiv
     let gpu009Text = null;
-    let gpu009Bytes = null; // Original für das ZIP-Archiv
     let gpu009Zeilen = 0;
     let gpu009Ergebnis = null;
     let ergebnis = null;
     let gpu001Ergebnis = null;
-    let erkannteKodierung = null;
+    // Kodierung je Datei. Untis exportiert mal UTF-8, mal Windows-1252 – ins ZIP gehen alle
+    // Dateien als UTF-8, damit Kürzel mit Umlaut (z. B. "Göl") in allen Dateien gleich lauten.
+    const kodierungen = {};
     let fachMap = null;
 
     const fileInput = document.getElementById('fileInput');
@@ -693,15 +693,13 @@ if (typeof document !== 'undefined') {
             const buffer = await toolhubReadArrayBuffer(file);
             const { text, encoding } = toolhubDecode(buffer);
             const typ = erkenneDatei(file.name, text);
+            if (typ) kodierungen[typ] = encoding;
             if (typ === 'GPU002') {
                 gpu002Text = text;
-                erkannteKodierung = encoding;
             } else if (typ === 'GPU001') {
                 gpu001Text = text;
-                gpu001Bytes = new Uint8Array(buffer);
             } else if (typ === 'GPU009') {
                 gpu009Text = text;
-                gpu009Bytes = new Uint8Array(buffer);
                 gpu009Zeilen = text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
             } else {
                 errorDiv.textContent = `"${file.name}" wurde nicht als GPU001, GPU002 oder GPU009 erkannt.`;
@@ -718,7 +716,7 @@ if (typeof document !== 'undefined') {
         fileStatus.innerHTML =
             `GPU001.TXT: <strong>${stand(gpu001Text)}</strong> &middot; ` +
             `GPU002.TXT: <strong>${stand(gpu002Text)}</strong> &middot; ` +
-            `GPU009.TXT: <strong>${gpu009Bytes
+            `GPU009.TXT: <strong>${gpu009Text !== null
                 ? `${toolhubIcon('haken', 'inline-icon geladen')} geladen`
                 : '<span class="optional">nicht gewählt (optional)</span>'}</strong>`;
         downloadBtn.disabled = !(gpu001Text && gpu002Text);
@@ -850,13 +848,13 @@ if (typeof document !== 'undefined') {
                 ? `<p>GPU001: <strong>${gpu001Ergebnis.geaenderteZeilen}</strong> Bereitschaftsstunden ` +
                   `der Klasse <code>${BEREITSCHAFT}</code> zugeordnet</p>`
                 : '') +
-            (gpu009Bytes
+            (gpu009Text !== null
                 ? `<p>GPU009: <strong>${gpu009Zeilen}</strong> Pausenaufsichten` +
                   (gpu009Ergebnis && gpu009Ergebnis.geaenderteZeilen > 0
                       ? `, davon <strong>${gpu009Ergebnis.geaenderteZeilen}</strong> eine Stunde nach vorn gerückt`
                       : ', unverändert') + '</p>'
                 : '') +
-            `<p>Erkannte Kodierung: ${erkannteKodierung} (Ausgabe im ZIP als UTF-8)</p>`;
+            `<p>Erkannte Kodierung: ${beschreibeKodierungen()} (Ausgabe im ZIP als UTF-8)</p>`;
 
         zeigeKonflikte();
 
@@ -886,25 +884,24 @@ if (typeof document !== 'undefined') {
         resultsDiv.style.display = 'block';
     }
 
+    // "UTF-8" bei einheitlicher Kodierung, sonst je Datei, z. B. "GPU001 Windows-1252, GPU002 UTF-8".
+    function beschreibeKodierungen() {
+        const eintraege = Object.entries(kodierungen).sort(([a], [b]) => a.localeCompare(b));
+        if (new Set(eintraege.map(([, k]) => k)).size <= 1) return eintraege[0]?.[1] ?? '–';
+        return eintraege.map(([typ, k]) => `${typ} ${k}`).join(', ');
+    }
+
     downloadBtn.addEventListener('click', () => {
-        if (!ergebnis || !gpu001Bytes) return;
-        // Unveränderte GPU001 unangetastet durchreichen, nur bei Bedarf neu kodieren.
-        const gpu001Daten = gpu001Ergebnis && gpu001Ergebnis.geaenderteZeilen > 0
-            ? new TextEncoder().encode(gpu001Ergebnis.inhalt)
-            : gpu001Bytes;
+        if (!ergebnis || gpu001Text === null) return;
+        // Alle Dateien aus dem dekodierten Text als UTF-8 schreiben. Ein UTF-8-Export ergibt
+        // dabei dieselben Bytes wie zuvor; ein Windows-1252-Export wird umgewandelt, damit die
+        // Kürzel in GPU001, GPU002 und GPU009 übereinstimmen.
+        const utf8 = (text) => new TextEncoder().encode(text);
         const dateien = [
-            { name: 'GPU001.TXT', daten: gpu001Daten },
-            { name: 'GPU002.TXT', daten: new TextEncoder().encode(ergebnis.inhalt) },
+            { name: 'GPU001.TXT', daten: utf8(gpu001Ergebnis.inhalt) },
+            { name: 'GPU002.TXT', daten: utf8(ergebnis.inhalt) },
         ];
-        if (gpu009Bytes) {
-            // Ohne Korrektur die Originalbytes durchreichen, sonst neu kodieren.
-            dateien.push({
-                name: 'GPU009.TXT',
-                daten: gpu009Ergebnis && gpu009Ergebnis.geaenderteZeilen > 0
-                    ? new TextEncoder().encode(gpu009Ergebnis.inhalt)
-                    : gpu009Bytes,
-            });
-        }
+        if (gpu009Ergebnis) dateien.push({ name: 'GPU009.TXT', daten: utf8(gpu009Ergebnis.inhalt) });
         const zip = erzeugeZip(dateien);
         toolhubDownload(new Blob([zip], { type: 'application/zip' }), 'untis_iserv_import.zip');
     });
