@@ -26,8 +26,9 @@ if (typeof require !== 'undefined' && typeof toolhubNormalisiereFach === 'undefi
 //                   ihn der Klasse zu. Vertretungen (GPU014) finden ihn so weiterhin.
 //      'loeschen' – Zeilen entfernen. Achtung: Vertretungen, die auf diese Unterrichte
 //                   verweisen, ignoriert IServ dann.
-//    Ausnahme: Oberstufenkurse (einzige "Klasse" ist der Jahrgang 11 oder 12) sind echte
-//    Parallelkurse und bleiben stets als Kurs erhalten.
+//    Ausnahmen, die stets als Kurs erhalten bleiben: Oberstufenkurse (einzige "Klasse" ist
+//    der Jahrgang 11 oder 12) sind echte Parallelkurse, und Teilgruppen geteilter Klassen
+//    (siehe istTeilgruppe) umfassen nicht die ganze Klasse.
 //  - fachNormalisieren: Fachkürzel in der Kursbezeichnung werden anhand von
 //    fachkuerzel.csv (aus assets/) vereinheitlicht.
 //  - kursPraefix: den Kursbezeichnungen wird "Kurs " vorangestellt.
@@ -255,6 +256,32 @@ function istEinKlassenKurs(zeilen) {
     return !OBERSTUFEN_KLASSEN.has([...klassen][0]);
 }
 
+// Sammelt je Unterricht und Klasse die Schülergruppen, in denen die Klasse dort vorkommt.
+// Grundlage für istTeilgruppe(): Untis bildet eine geteilte Klasse als Kopplung ab.
+function gruppenProUnterrichtUndKlasse(parsed) {
+    const map = new Map(); // "U-Nr|Klasse" -> Menge der Schülergruppen
+    for (const p of parsed) {
+        if (!p || p.gruppe === '' || p.klasse === '') continue;
+        const schluessel = p.unr + '|' + p.klasse;
+        if (!map.has(schluessel)) map.set(schluessel, new Set());
+        map.get(schluessel).add(p.gruppe);
+    }
+    return map;
+}
+
+// Ein Kurs mit nur einer Klasse umfasst trotzdem nicht die ganze Klasse, wenn dieselbe Klasse
+// im selben Unterricht noch in einer anderen Schülergruppe steht – so etwa Religion je Klasse,
+// gekoppelt mit einem klassenübergreifenden Ethikkurs. Eine solche Teilgruppe darf weder
+// geleert noch gelöscht werden, sonst sähe IServ die ganze Klasse im Religionsunterricht.
+// Zeilen ohne Schülergruppe zählen bewusst nicht: Das kann auch eine zweite Lehrkraft
+// desselben Unterrichts sein.
+function istTeilgruppe(gruppe, zeilenGruppe, gruppenProUnterricht) {
+    return zeilenGruppe.some((z) => {
+        const gruppen = gruppenProUnterricht.get(z.unr + '|' + z.klasse);
+        return gruppen !== undefined && [...gruppen].some((g) => g !== gruppe);
+    });
+}
+
 // Sucht Schülergruppen, die vermutlich versehentlich mehrfach vergeben wurden.
 //
 // Die Schülergruppe benennt in Untis die Menge der teilnehmenden Schülerinnen und Schüler.
@@ -263,10 +290,11 @@ function istEinKlassenKurs(zeilen) {
 // Kurs übernommen. Das Tool fasst solche Kurse weiterhin zusammen (die Datei ist maßgeblich),
 // meldet sie aber, damit der Fehler in Untis behoben werden kann.
 //
-// Ausgenommen sind Kurse genau einer Klasse: dort steht die Lerngruppe durch die Klasse fest,
-// mehrere Lehrkräfte zu verschiedenen Zeiten sind also normal (z. B. geteilter Fachunterricht).
-function findeNamenskonflikt(zeilenGruppe, gpu001Map) {
-    if (istEinKlassenKurs(zeilenGruppe)) return null;
+// Ausgenommen ist Klassenunterricht (genau eine Klasse, nicht geteilt): dort steht die
+// Lerngruppe durch die Klasse fest, mehrere Lehrkräfte zu verschiedenen Zeiten sind also normal
+// (z. B. geteilter Fachunterricht).
+function findeNamenskonflikt(zeilenGruppe, gpu001Map, klassenunterricht = istEinKlassenKurs(zeilenGruppe)) {
+    if (klassenunterricht) return null;
 
     const proUnterricht = new Map(); // U-Nr -> Menge der Lehrkräfte
     for (const z of zeilenGruppe) {
@@ -366,23 +394,31 @@ function normalisiereGPU002(text, optionen = {}) {
         gruppen.get(p.gruppe).push(p);
     }
 
-    // 2. Ein-Klassen-Kurse bestimmen und Basis-Namen der verbleibenden Kurse berechnen.
-    // alte Bezeichnung -> { neu, unterschieden, entfernt, geleert, konflikt }
+    // 2. Klassenunterricht (eine Klasse, nicht geteilt) bestimmen und Basis-Namen der
+    //    verbleibenden Kurse berechnen.
+    // alte Bezeichnung -> { neu, unterschieden, entfernt, geleert, teilgruppe, konflikt }
     const mapping = new Map();
     const basisZuAlt = new Map(); // Basis-Name -> alte Bezeichnungen
     const namenskonflikte = [];
+    const gruppenProUnterricht = gruppenProUnterrichtUndKlasse(parsed);
+    const teilgruppen = new Set();
     for (const [alt, zeilenGruppe] of gruppen) {
-        if (einzelklassen !== 'behalten' && istEinKlassenKurs(zeilenGruppe)) {
+        const einKlasse = istEinKlassenKurs(zeilenGruppe);
+        const teilgruppe = einKlasse && istTeilgruppe(alt, zeilenGruppe, gruppenProUnterricht);
+        if (teilgruppe) teilgruppen.add(alt);
+        const klassenunterricht = einKlasse && !teilgruppe;
+        if (einzelklassen !== 'behalten' && klassenunterricht) {
             mapping.set(alt, {
                 neu: null,
                 unterschieden: false,
                 entfernt: einzelklassen === 'loeschen',
                 geleert: einzelklassen === 'leeren',
+                teilgruppe: false,
                 konflikt: null,
             });
             continue;
         }
-        const konflikt = findeNamenskonflikt(zeilenGruppe, gpu001Map);
+        const konflikt = findeNamenskonflikt(zeilenGruppe, gpu001Map, klassenunterricht);
         if (konflikt) {
             konflikt.gruppe = alt;
             namenskonflikte.push(konflikt);
@@ -433,6 +469,7 @@ function normalisiereGPU002(text, optionen = {}) {
                 unterschieden: alte.length > 1,
                 entfernt: false,
                 geleert: false,
+                teilgruppe: teilgruppen.has(alt),
                 konflikt: namenskonflikte.find((k) => k.gruppe === alt) ?? null,
             });
         });
@@ -797,7 +834,10 @@ if (typeof document !== 'undefined') {
             `(davon ${ergebnis.anzahlOhneGruppe} ohne Kursbezeichnung, bleiben unverändert)</p>` +
             `<p>Kurse: <strong>${eintraege.length}</strong> &middot; ` +
             `behalten: <strong>${behalten.length}</strong> (umbenannt: ${geaendert.length}, ` +
-            `mit Unterscheidungszusatz: ${behalten.filter(([, e]) => e.unterschieden).length})` +
+            `mit Unterscheidungszusatz: ${behalten.filter(([, e]) => e.unterschieden).length}` +
+            (behalten.some(([, e]) => e.teilgruppe)
+                ? `, Teilgruppen geteilter Klassen: ${behalten.filter(([, e]) => e.teilgruppe).length}`
+                : '') + ')' +
             (geleert.length > 0
                 ? ` &middot; als Klassenunterricht: <strong>${geleert.length}</strong> ` +
                   `(${ergebnis.geleerteZeilen} Zeilen, Schülergruppe geleert)`
@@ -876,7 +916,7 @@ if (typeof module !== 'undefined' && module.exports) {
         normalisiereGPU002, klassenTeil, basisName, splitRaw, unquote,
         parseFachKuerzelCSV: toolhubParseFachkuerzelCsv,
         normalisiereFach: toolhubNormalisiereFach,
-        istEinKlassenKurs, findeNamenskonflikt, findeFehlendeGruppen,
+        istEinKlassenKurs, istTeilgruppe, findeNamenskonflikt, findeFehlendeGruppen,
         parseGPU001, transformiereGPU001, transformiereGPU009, zeitAngabe, erzeugeZip, crc32,
     };
 }
