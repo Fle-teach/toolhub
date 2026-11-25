@@ -7,6 +7,9 @@ const CONFIG = {
     // Ab dieser Namensdistanz gilt ein Treffer als unsicher, sofern sich mehrere
     // ZSR-Datensätze dasselbe Geburtsdatum teilen
     UNCERTAIN_MATCH_DISTANCE: 3,
+    // Kürzel, die in der Klassenlehrer-Datei bei mehr als zwei Einträgen einer
+    // Klasse nicht als Klassenleitung gelten
+    IGNORED_CLASS_TEACHER_CODES: ['Schw', 'Stu', 'Schrö'],
     
     REQUIRED_ZSR_COLUMNS: ['ZSR-ID', 'Nachname', 'Vorname', 'Geburtsdatum'],
     REQUIRED_DIVIS_COLUMNS: ['Nachname', 'Namenszusatz', 'Vorname', 'Rufname', 'Geburtsdatum', 'Klassenname'],
@@ -310,11 +313,11 @@ function normalizeFachKuerzel(subjectParts) {
 
 // Normalisiert einen Kursnamen auf das einheitliche Muster:
 //   <Klasse/Jahrgang> <Fachkürzel/Zusatz> <Lehrerkürzel (alphabetisch)>
-// Beispiele: "11-12 frz 1"    + [Ben]        -> "11-12 Frz Ben"
-//            "Rel 8.1"        + [Woh]        -> "08 Rel Woh"
-//            "5a D"           + [Sn]         -> "05A Deu Sn"
-//            "5a Geo"         + [Zer], [Möh] -> "05A Geo Möh Zer"
-//            "11-12 muPr Band" + [Adva]      -> "11-12 muPr_Band Adva"
+// Beispiele: "11-12 frz 1"     + [Abc]        -> "11-12 Frz Abc"
+//            "Rel 8.1"         + [Def]        -> "08 Rel Def"
+//            "5a D"            + [Gh]         -> "05A Deu Gh"
+//            "5a Geo"          + [Xyz], [Mös] -> "05A Geo Mös Xyz"
+//            "11-12 muPr Band" + [Jklm]       -> "11-12 muPr_Band Jklm"
 // Regeln:
 // - Klasse/Jahrgang steht vorn; einstellige Zahlen erhalten eine führende Null.
 // - Buchstabenanteile der Klasse werden großgeschrieben ("5a" -> "05A").
@@ -601,7 +604,7 @@ async function readDivisFile(file) {
 // Löst Namenskollisionen zwischen Kursen auf: Entstehen durch die Normalisierung
 // (z. B. Wegfall der Kursnummer) identische Namen für unterschiedliche Kurse,
 // werden fortlaufende Nummern angehängt:
-//   "Rel 8.2 Bra" und "Rel 8.4 Bra" -> "08 Rel Bra 1" und "08 Rel Bra 2"
+//   "Rel 8.2 Abc" und "Rel 8.4 Abc" -> "08 Rel Abc 1" und "08 Rel Abc 2"
 // Setzt course.finalName und aktualisiert die courseName-Einträge der Teilnehmer.
 // Gibt eine Map der umbenannten Namen zurück: Name -> Anzahl der Kurse.
 function resolveCourseNameCollisions(courses) {
@@ -1748,20 +1751,23 @@ function generateKurslisteExport() {
 
 // ===== LEHRER-EXPORT =====
 
-// Test-Funktion für Lehrer-Parsing
+// Test-Funktion für Lehrer-Parsing – bewusst nur erfundene Namen und Kürzel
 function testTeacherParsing() {
+    const ignored = CONFIG.IGNORED_CLASS_TEACHER_CODES;
     const testCases = [
         {
             input: "Muster, Max Moritz [Mus]\nBeispiel, Erika [Bei]",
             expected: ['Mus', 'Bei']
         },
         {
+            // Umlaute im Kürzel, Titel und mehrere Vornamen
             input: "Dr. Mösting, Anna [Mös]\nTestmann, Paul Peter Karl [Tes]",
             expected: ['Mös', 'Tes']
         },
         {
-            input: "[Schw][Stu][Mül][Pet]",
-            expected: ['Mül', 'Pet']
+            // Mehr als zwei Kürzel: die konfigurierten werden herausgefiltert
+            input: ignored.map(code => `[${code}]`).join('') + "[Abc][Xyz]",
+            expected: ['Abc', 'Xyz']
         }
     ];
 
@@ -1841,9 +1847,10 @@ function parseTeacherFromClassTeacherCell(cell) {
     // Debug logging
     console.log('Gefundene Kürzel in Zelle:', cellText, '→', allCodes);
     
-    // If more than 2 codes, filter out Schw and Stu
+    // Bei mehr als zwei Kürzeln die Lehrkräfte herausfiltern, die in vielen
+    // Klassen nur zusätzlich eingetragen sind (CONFIG.IGNORED_CLASS_TEACHER_CODES)
     if (allCodes.length > 2) {
-        allCodes = allCodes.filter(code => code !== 'Schw' && code !== 'Stu');
+        allCodes = allCodes.filter(code => !CONFIG.IGNORED_CLASS_TEACHER_CODES.includes(code));
     }
     
     return allCodes;
