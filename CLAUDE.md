@@ -299,6 +299,12 @@ Oberfläche, Kommentare und Dokumentation auf Deutsch. Bezeichner im Code englis
 Funktionen mit dem Präfix `toolhub`. Kommentare erklären das *Warum* und fachliche Eigenheiten
 (Datenformate, Sonderfälle der Quelldateien), nicht das Offensichtliche.
 
+## Git
+
+Änderungen direkt auf `main` committen und pushen – ohne eigenen Branch und ohne Pull
+Request. Veröffentlicht wird über GitHub Pages aus `main`; erst dort ist eine Änderung
+für das Kollegium nutzbar.
+
 ## Lokal testen
 
 ```
