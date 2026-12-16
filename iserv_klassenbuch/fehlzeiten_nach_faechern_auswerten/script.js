@@ -14,11 +14,11 @@ toolhubUpload({
     input: 'fileInput',
     zone: 'uploadArea',
     list: 'fileList',
-    extensions: ['.xlsx'],
-    onInvalid: () => showError('Bitte wählen Sie eine XLSX-Datei aus.'),
+    extensions: ['.zip', '.xlsx'],
+    onInvalid: () => showError('Bitte wählen Sie eine ZIP- oder XLSX-Datei aus.'),
     onChange: (files) => {
         if (files.length > 0) {
-            processFile(files[0]);
+            processFiles(files);
         } else {
             // Datei entfernt: Auswertung zurücksetzen
             globalData = null;
@@ -37,33 +37,139 @@ function showError(message) {
     results.style.display = 'none';
 }
 
-async function processFile(file) {
+async function processFiles(files) {
     processing.style.display = 'block';
     error.style.display = 'none';
     results.style.display = 'none';
 
     try {
-        analyzeAbsences(toolhubSheetRows(await toolhubReadWorkbook(file)));
+        const { rows, students } = await collectRows(files);
+        if (students.length === 0) {
+            throw new Error('Die Auswahl enthält keine Fehlzeiten-Tabelle aus dem DKB.');
+        }
+        analyzeAbsences(rows, students);
     } catch (err) {
         showError('Fehler beim Verarbeiten der Datei: ' + err.message);
     }
 }
 
+/*
+ * IServ liefert die Fehlzeiten in zwei Formaten:
+ *
+ * alt  – eine XLSX-Datei für die ganze Lerngruppe, mit Spalte "Schüler".
+ * neu  – eine ZIP-Datei mit je einem Ordner pro Schüler:in
+ *          <Klasse>/<Nachname_Vorname_ID>/<…>_Abwesenheiten.xlsx     (Datum, Zeitraum,
+ *                                                                     Verp. Unterricht, …, Status)
+ *          <Klasse>/<Nachname_Vorname_ID>/<…>_Fehlzeiten_Summe.xlsx  (Schüler, Klasse, Summen)
+ *        Die Abwesenheiten haben dieselben Spalten wie das alte Format, nur ohne "Schüler".
+ *        Der Name steht in der Summen-Datei desselben Ordners. Die Summen selbst werden
+ *        nicht übernommen, weil dort ganze Fehltage nicht als Stunden mitzählen.
+ *
+ * Beide Formate werden hier auf Zeilen des alten Formats zurückgeführt; mehrere Dateien
+ * (auch gemischt, auch entpackte Einzeldateien) dürfen gleichzeitig gewählt werden.
+ */
+async function collectRows(files) {
+    const tables = []; // { path, rows }
+    for (const file of files) {
+        if (file.name.toLowerCase().endsWith('.zip')) {
+            let zip;
+            try {
+                zip = await JSZip.loadAsync(await toolhubReadArrayBuffer(file));
+            } catch (err) {
+                throw new Error(`"${file.name}" ist kein gültiges ZIP-Archiv.`);
+            }
+            const entries = Object.values(zip.files)
+                .filter(entry => !entry.dir && /\.xlsx$/i.test(entry.name)
+                    && !entry.name.split('/').some(part => part.startsWith('__MACOSX') || part.startsWith('.')));
+            for (const entry of entries) {
+                const workbook = XLSX.read(await entry.async('uint8array'), { type: 'array' });
+                tables.push({ path: entry.name, rows: toolhubSheetRows(workbook) });
+            }
+        } else {
+            tables.push({ path: file.name, rows: toolhubSheetRows(await toolhubReadWorkbook(file)) });
+        }
+    }
+
+    // Ein Schüler-Ordner (bzw. bei Einzeldateien das gemeinsame Präfix) bildet eine Gruppe
+    const groupKey = (path) => {
+        const slash = path.lastIndexOf('/');
+        if (slash >= 0) return path.slice(0, slash);
+        return path.replace(/_(Abwesenheiten|Fehlzeiten_Summe)\.xlsx$/i, '');
+    };
+    // Ersatzname, falls die Summen-Datei fehlt: Ordner "Muster_Max_1234567" bzw.
+    // Datei "Muster_Max_Klasse_9a_Abwesenheiten.xlsx" -> "Muster Max"
+    const nameFromPath = (path) => {
+        const parts = path.split('/');
+        const stem = parts.length > 1
+            ? parts[parts.length - 2].replace(/_\d+$/, '')
+            : parts[0].replace(/\.xlsx$/i, '').replace(/_(Abwesenheiten|Fehlzeiten_Summe)$/i, '').replace(/_Klasse_.*$/, '');
+        return stem.replace(/_/g, ' ').trim();
+    };
+
+    const groups = new Map(); // groupKey -> { name, klasse, absenceRows }
+    const group = (path) => {
+        const key = groupKey(path);
+        if (!groups.has(key)) groups.set(key, { name: '', klasse: '', absenceRows: null, path });
+        return groups.get(key);
+    };
+
+    const rows = [];
+    const students = new Set();
+    tables.forEach(({ path, rows: tableRows }) => {
+        const columns = tableRows.length ? Object.keys(tableRows[0]) : [];
+        const isAbsences = columns.includes('Verp. Unterricht') || /_Abwesenheiten\.xlsx$/i.test(path);
+        if (columns.includes('Schüler') && columns.includes('Verp. Unterricht')) {
+            // Altes Format: Name steht in jeder Zeile
+            tableRows.forEach(row => {
+                rows.push(row);
+                if (row['Schüler']) students.add(String(row['Schüler']).trim());
+            });
+        } else if (isAbsences) {
+            group(path).absenceRows = tableRows;
+        } else if (columns.includes('Schüler')) {
+            // Summen-Datei: liefert nur den Namen (und die Klasse für Namensgleiche)
+            const g = group(path);
+            g.name = String(tableRows[0]['Schüler'] || '').trim();
+            g.klasse = String(tableRows[0]['Klasse'] || '').trim();
+        }
+    });
+
+    // Namensgleiche Schüler:innen in verschiedenen Ordnern auseinanderhalten
+    const usedNames = new Map(); // Name -> Anzahl Gruppen
+    groups.forEach(g => {
+        // Eine Summen-Datei ohne Abwesenheiten zählt mit: Die Person hat dann keine Fehlzeiten
+        if (!g.name && !g.absenceRows) return;
+        let name = g.name || nameFromPath(g.path);
+        usedNames.set(name, (usedNames.get(name) || 0) + 1);
+        if (usedNames.get(name) > 1) {
+            name = `${name} (${g.klasse || usedNames.get(name)})`;
+        }
+        students.add(name);
+        (g.absenceRows || []).forEach(row => rows.push({ ...row, 'Schüler': name }));
+    });
+
+    return { rows, students: Array.from(students) };
+}
+
 // Fachname aus einer Zeile der Spalte "Verp. Unterricht" ableiten:
-// alles nach "in Kurs " (Jahrgang optional) bis zum optionalen "(...)"-Anhang am Ende.
+// alles nach "in Kurs " (Jahrgang optional, auch jahrgangsübergreifend wie "11-12")
+// bis zum optionalen "(...)"-Anhang am Ende.
 // Beispiele: '6. Rel in Kurs 11 rel 1 Freu  (Freu)' -> 'rel 1 Freu'
 //            '6.  in Kurs 11 phil 3 Yil '           -> 'phil 3 Yil'
 //            '2. E Camb in Kurs 12 E cam 1 Frej  (Frej)' -> 'E cam 1 Frej'
 //            '8. Mup in Kurs Popchor Dö  (Dö)'      -> 'Popchor Dö'
+//            '10. Wir in Kurs 11-12 Wir Hol  (Hol)' -> 'Wir Hol'
 function extractSubject(line) {
-    const match = line.match(/in Kurs\s+(?:\d+\s+)?(.+?)\s*(\([^)]*\))?\s*$/);
+    const match = line.match(/in Kurs\s+(?:\d+(?:-\d+)?\s+)?(.+?)\s*(\([^)]*\))?\s*$/);
     if (match && match[1].trim()) {
         return match[1].trim();
     }
     return 'Unbekannt';
 }
 
-function analyzeAbsences(data) {
+// students: alle Schüler:innen der Auswahl – auch solche ganz ohne Fehlzeiten
+// erscheinen so in der Tabelle (mit Nullen), statt stillschweigend zu fehlen
+function analyzeAbsences(data, students = []) {
     const studentSubjectAbsences = {};
     const studentTotals = {}; // Summe aller Fehlstunden pro Schüler (über alle Fächer)
     let totalProcessedRows = 0;
@@ -77,9 +183,10 @@ function analyzeAbsences(data) {
             studentTotals[studentName] = { total: 0, unexcused: 0, lateMinutes: 0, lateEntries: [] };
         }
     };
+    students.forEach(ensureStudent);
 
     data.forEach(row => {
-        const studentName = row.Schüler || row['Schüler'] || '';
+        const studentName = String(row['Schüler'] || '').trim();
         if (!studentName) return;
 
         // Verspätungen aus der Spalte "Zeitraum" aufsummieren - unabhängig von

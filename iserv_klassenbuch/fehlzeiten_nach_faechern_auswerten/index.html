@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css">
     <script src="../../assets/toolhub.js"></script>
     <script src="../../assets/vendor/xlsx.full.min.js" defer></script>
+    <script src="../../assets/vendor/jszip.min.js" defer></script>
     <script src="../../assets/toolhub-io.js" defer></script>
     <script src="../../assets/toolhub-xlsx.js" defer></script>
     <script src="script.js" defer></script>
@@ -24,17 +25,18 @@
 
         <section class="panel">
             <span data-icon="buch" class="panel-icon"></span>
-            <h2>Fehlzeiten-Datei ausw&auml;hlen</h2>
-            <p class="intro">W&auml;hle den Fehlzeiten-Export aus dem Digitalen Klassenbuch (DKB) in IServ aus.
+            <h2>Fehlzeiten-Export ausw&auml;hlen</h2>
+            <p class="intro">W&auml;hle den Fehlzeiten-Export aus dem Digitalen Klassenbuch (DKB) in IServ aus &ndash;
+            die ZIP-Datei so, wie IServ sie herunterl&auml;dt, ohne sie zu entpacken.
             Die Fehlstunden werden pro Sch&uuml;ler:in fachgenau ausgez&auml;hlt &ndash; inklusive
             unentschuldigter Stunden und Versp&auml;tungen.<br>
             <span data-icon="download" class="inline-icon"></span> <a href="https://goa-hh.de/iserv/fs/file/local/Groups/Kollegium/Digitales%20Klassenbuch/Fachgenaue%20Fehlzeitenübersicht%20erstellen/Anleitung%20Fehlzeiten%20herunterladen.pdf" target="_blank" rel="noopener">Anleitung: Fehlzeiten aus dem DKB in IServ herunterladen</a></p>
 
-            <input type="file" id="fileInput" class="file-input" accept=".xlsx">
+            <input type="file" id="fileInput" class="file-input" accept=".zip,.xlsx" multiple>
             <div class="upload-box" id="uploadArea">
                 <span data-icon="tabelle" class="upload-icon"></span>
-                <div class="upload-text"><strong>Fehlzeiten-Datei aus dem DKB hier ablegen</strong> oder klicken zum Ausw&auml;hlen</div>
-                <div class="upload-hint">Unterst&uuml;tztes Format: .xlsx (Excel-Datei)</div>
+                <div class="upload-text"><strong>Fehlzeiten-Export aus dem DKB hier ablegen</strong> oder klicken zum Ausw&auml;hlen</div>
+                <div class="upload-hint">Unterst&uuml;tzte Formate: .zip (aktueller Export, ein Ordner je Sch&uuml;ler:in) und .xlsx (fr&uuml;herer Export f&uuml;r die ganze Lerngruppe)</div>
             </div>
             <div class="file-list" id="fileList"></div>
 
