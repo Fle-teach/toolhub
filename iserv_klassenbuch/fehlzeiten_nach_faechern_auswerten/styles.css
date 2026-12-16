@@ -2,14 +2,12 @@
 
 :root {
     --thead-bg: #253048;
-    --col-sum: #6cb6e8;
     --col-late: #f0a35e;
     --col-zero: #4ade80;
 }
 
 :root[data-theme="light"] {
     --thead-bg: #e9eef5;
-    --col-sum: #2980b9;
     --col-late: #d35400;
     --col-zero: #2f9e6e;
 }
@@ -121,11 +119,11 @@ main {
 }
 
 .subject-filter.sum-filter {
-    border-left: 4px solid var(--col-sum);
+    border-left: 4px solid var(--accent);
 }
 
 .subject-filter.sum-filter label {
-    color: var(--col-sum);
+    color: var(--accent);
 }
 
 .subject-filter.late-filter {
@@ -172,16 +170,16 @@ main {
     z-index: 10;
 }
 
-/* Farbige Spaltengruppen: gesättigte Farben mit weißer Schrift
-   funktionieren in beiden Themes */
+/* Fächer und Summe in der Kategoriefarbe; die Summe abgedunkelt, damit sie sich von
+   den Fächern abhebt. Verspätungen und Fehlstunden behalten ihre Signalfarben. */
 th.subject-group {
-    background-color: #8e44ad;
-    color: #ffffff;
+    background-color: var(--accent);
+    color: var(--accent-text);
     border-left: 2px solid var(--card-border);
 }
 
 th.sum-group {
-    background-color: #2980b9;
+    background-color: color-mix(in srgb, var(--accent) 55%, #000000);
     color: #ffffff;
     border-left: 2px solid var(--card-border);
 }
