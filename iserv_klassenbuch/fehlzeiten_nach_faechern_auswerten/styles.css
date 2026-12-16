@@ -34,6 +34,63 @@ main {
     color: color-mix(in srgb, var(--accent) 85%, #000000);
 }
 
+/* === AUFKLAPPBARE ANLEITUNG === */
+.anleitung {
+    position: relative;
+    margin: 0 0 18px;
+    font-size: 0.92rem;
+}
+
+.anleitung > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.anleitung > summary::-webkit-details-marker {
+    display: none;
+}
+
+.anleitung > summary::before {
+    content: '\25B8';
+    display: inline-block; /* sonst greift die Drehung nicht */
+    transition: transform 0.2s ease;
+}
+
+.anleitung[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+:root[data-theme="light"] .anleitung > summary,
+:root[data-theme="light"] .anleitung a {
+    color: color-mix(in srgb, var(--accent) 85%, #000000);
+}
+
+.anleitung ol {
+    margin: 12px 0;
+    padding-left: 1.6em;
+    line-height: 1.6;
+    max-width: 760px;
+}
+
+.anleitung .warn {
+    max-width: 760px;
+    margin: 0 0 12px;
+}
+
+.anleitung p {
+    margin: 0;
+}
+
+.anleitung a {
+    color: var(--accent);
+    font-weight: 600;
+}
+
 .processing {
     position: relative;
     margin-top: 16px;

@@ -29,8 +29,22 @@
             <p class="intro">W&auml;hle den Fehlzeiten-Export aus dem Digitalen Klassenbuch (DKB) in IServ aus &ndash;
             die ZIP-Datei so, wie IServ sie herunterl&auml;dt, ohne sie zu entpacken.
             Die Fehlstunden werden pro Sch&uuml;ler:in fachgenau ausgez&auml;hlt &ndash; inklusive
-            unentschuldigter Stunden und Versp&auml;tungen.<br>
-            <span data-icon="download" class="inline-icon"></span> <a href="https://goa-hh.de/iserv/fs/file/local/Groups/Kollegium/Digitales%20Klassenbuch/Fachgenaue%20Fehlzeitenübersicht%20erstellen/Anleitung%20Fehlzeiten%20herunterladen.pdf" target="_blank" rel="noopener">Anleitung: Fehlzeiten aus dem DKB in IServ herunterladen</a></p>
+            unentschuldigter Stunden und Versp&auml;tungen.</p>
+
+            <!-- Kurzfassung der Anleitung im IT-Portal; als Text hier, damit sie ohne Internet
+                 und ohne fremden Host verfügbar ist. Bei Änderungen der Anleitung mitpflegen. -->
+            <details class="anleitung">
+                <summary>Anleitung: Fehlzeiten in IServ exportieren</summary>
+                <ol>
+                    <li>In IServ das Modul <strong>Klassenbuch</strong> &ouml;ffnen.</li>
+                    <li>Oben den Reiter <strong>&bdquo;Statistik&ldquo;</strong> w&auml;hlen.</li>
+                    <li>Bei <strong>&bdquo;Klasse/Gruppe&ldquo;</strong> den gew&uuml;nschten Kurs ausw&auml;hlen.</li>
+                    <li>Bei <strong>&bdquo;Von (Datum)&ldquo;</strong> das richtige Startdatum eintragen, z.&nbsp;B. den Beginn des Schuljahres oder Halbjahres.</li>
+                    <li>Bei <strong>&bdquo;Abwesenheiten&ldquo;</strong> auf den Download-Pfeil tippen und <strong>&bdquo;Excel&ldquo;</strong> w&auml;hlen &ndash; die ZIP-Datei wird heruntergeladen.</li>
+                </ol>
+                <div class="warn"><span data-icon="warnung" class="inline-icon"></span> Exportiert wird nur, was ab dem Startdatum erfasst ist. Ein falsches Startdatum verf&auml;lscht die Auswertung.</div>
+                <p><a href="https://gymnasium-oberalster.github.io/it/anleitungen/fehlzeiten-exportieren.html#schritt-1" target="_blank" rel="noopener">Anleitung mit Bildschirmfotos im IT-Portal &ouml;ffnen</a></p>
+            </details>
 
             <input type="file" id="fileInput" class="file-input" accept=".zip,.xlsx" multiple>
             <div class="upload-box" id="uploadArea">
